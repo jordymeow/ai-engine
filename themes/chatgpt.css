@@ -2560,6 +2560,9 @@ body > textarea[aria-hidden=true][tabindex="-1"] {
   position: relative;
   z-index: 1;
 }
+.mwai-chatgpt-theme.mwai-window:not(.mwai-open) {
+  pointer-events: none;
+}
 .mwai-chatgpt-theme.mwai-window .mwai-conversation, .mwai-chatgpt-theme.mwai-window .mwai-input-text textarea {
   overscroll-behavior: contain;
 }

@@ -19,7 +19,9 @@
 class Meow_MWAI_Labs_MCP_Undo {
   public const KEEP_DAYS = 30;
   public const MAX_BYTES = 1048576;
-  public const DB_VERSION = 1;
+  // 2 (2026-11): client_id and job_id, so a change says which connection made it and which job
+  // it belongs to. The client column holds a name ("Claude"), which two connections can share.
+  public const DB_VERSION = 2;
   public const DB_OPTION = 'mwai_mcp_changes_db';
   public const UNDO_TOOL = 'mcp_undo_change';
   // The post fields a tool may touch, and what a created post is compared on.
@@ -54,6 +56,8 @@ class Meow_MWAI_Labs_MCP_Undo {
       time DATETIME NOT NULL,
       user_id BIGINT(20) UNSIGNED NOT NULL DEFAULT 0,
       client VARCHAR(100) NOT NULL DEFAULT '',
+      client_id VARCHAR(191) NOT NULL DEFAULT '',
+      job_id VARCHAR(64) NOT NULL DEFAULT '',
       tool VARCHAR(100) NOT NULL DEFAULT '',
       object_type VARCHAR(32) NOT NULL DEFAULT '',
       object_id VARCHAR(191) NOT NULL DEFAULT '',
@@ -66,9 +70,17 @@ class Meow_MWAI_Labs_MCP_Undo {
       undone_at DATETIME NULL,
       undone_by BIGINT(20) UNSIGNED NULL,
       PRIMARY KEY  (id),
-      KEY time (time)
+      KEY time (time),
+      KEY job_id (job_id)
     ) $charset;" );
     if ( !self::table_exists() ) {
+      return false;
+    }
+    // dbDelta says nothing when an ALTER fails (no right to alter, a lock): without this the
+    // version was recorded anyway and every later insert failed on the missing columns, so
+    // nothing was journaled any more, silently. Not recorded: it is tried again next time.
+    global $wpdb;
+    if ( !$wpdb->get_var( 'SHOW COLUMNS FROM ' . self::table() . " LIKE 'job_id'" ) ) {
       return false;
     }
     update_option( self::DB_OPTION, self::DB_VERSION, false );
@@ -198,6 +210,8 @@ class Meow_MWAI_Labs_MCP_Undo {
       'time' => gmdate( 'Y-m-d H:i:s' ),
       'user_id' => (int) ( $row['user_id'] ?? get_current_user_id() ),
       'client' => mb_substr( (string) ( $row['client'] ?? '' ), 0, 100 ),
+      'client_id' => mb_substr( (string) ( $row['client_id'] ?? '' ), 0, 191 ),
+      'job_id' => self::job_id( $row['job_id'] ?? '' ),
       'tool' => mb_substr( (string) $row['tool'], 0, 100 ),
       'object_type' => $first ? (string) $first['kind'] : '',
       'object_id' => $first ? mb_substr( (string) self::target_ref( $first ), 0, 191 ) : '',
@@ -210,6 +224,13 @@ class Meow_MWAI_Labs_MCP_Undo {
       'undo_of' => $row['undo_of'] ?? null,
     ] );
     return $ok ? (int) $wpdb->insert_id : null;
+  }
+
+  // A job is named by whoever runs it (a platform working on many sites, a script): letters,
+  // digits, dashes and underscores, 64 at most. Anything else is no job at all.
+  public static function job_id( $value ): string {
+    $value = is_string( $value ) ? trim( $value ) : '';
+    return preg_match( '/^[A-Za-z0-9_-]{1,64}$/', $value ) ? $value : '';
   }
 
   // Once a day at most, on a write: no cron to keep alive.
@@ -669,6 +690,50 @@ class Meow_MWAI_Labs_MCP_Undo {
     return [ 'success' => true, 'undone' => $done, 'changeIds' => $changeIds, 'message' => self::undone_message( $ids ) ];
   }
 
+  // Undo everything a job did, newest change first. What cannot be undone (an update, a file
+  // write, something deleted for good) or was already undone is left out and counted, so the
+  // caller can say so. Stops at the first change that was edited again since, unless forced:
+  // undoing around it would leave the site in a state nobody chose.
+  public static function undo_job( string $jobId, bool $force = false, array $context = [], int $userId = 0 ): array {
+    $jobId = self::job_id( $jobId );
+    if ( $jobId === '' ) {
+      return [ 'success' => false, 'code' => 'no_job', 'message' => 'This is not a job ID.', 'undone' => [], 'left' => [] ];
+    }
+    if ( !self::changes( [ 'job_id' => $jobId, 'limit' => 1, 'user_id' => $userId ] ) ) {
+      return [ 'success' => false, 'code' => 'no_job', 'message' => "No change is recorded for the job {$jobId}.", 'undone' => [], 'left' => [] ];
+    }
+    // Only the changes still to undo, 200 at a time. Reading every row of the job made a long
+    // one unreachable: undone changes and the undo records themselves filled the 200, and the
+    // answer was "everything was already undone" with older changes still standing.
+    $rows = self::changes( [ 'job_id' => $jobId, 'limit' => 200, 'user_id' => $userId, 'pending_only' => true ] );
+    $more = count( $rows ) === 200;
+    $ids = [];
+    $left = [];
+    foreach ( $rows as $row ) {
+      if ( $row['tool'] === self::UNDO_TOOL || $row['undoOf'] ) {
+        continue;
+      }
+      if ( $row['status'] === 'undone' ) {
+        continue;
+      }
+      if ( $row['status'] === 'none' ) {
+        $left[] = [ 'id' => $row['id'], 'tool' => $row['tool'], 'title' => $row['title'], 'reason' => $row['note'] ?: 'This kind of change cannot be undone.' ];
+        continue;
+      }
+      $ids[] = $row['id'];
+    }
+    if ( !$ids ) {
+      return [ 'success' => empty( $left ), 'code' => $left ? 'nothing_undoable' : 'already_undone',
+        'message' => $left ? 'Nothing in this job can be undone.' : 'Everything in this job was already undone.', 'undone' => [], 'left' => $left ];
+    }
+    $result = self::undo( $ids, $force, $context );
+    $result['left'] = $left;
+    if ( $more && !empty( $result['success'] ) ) {
+      $result['message'] .= ' This job has more changes: call again to undo the next ones.';
+    }
+    return $result;
+  }
+
   private static function undone_message( array $ids ): string {
     $row = $ids ? self::get( $ids[0] ) : null;
     $what = $row && $row['title'] !== '' ? '"' . $row['title'] . '"' : 'the item';
@@ -766,23 +831,43 @@ class Meow_MWAI_Labs_MCP_Undo {
   #endregion
 
   #region Listing
-  // Newest first. $args: limit, days, user_id (only this user's changes), client, tool.
+  // Newest first. $args: limit, days, user_id (only this user's changes), client, tool,
+  // client_id (one connection), job_id (one job), since and until (Unix times).
   public static function changes( array $args = [] ): array {
     if ( !self::table_exists() ) {
       return [];
     }
     global $wpdb;
+    // The two columns arrive with the first write after the update: a filter on them before
+    // that would be an SQL error, so the table is brought up to date first.
+    // Not empty(): "0" is a valid client or job, and empty( "0" ) would drop the filter and
+    // return every change.
+    $given = function ( string $field ) use ( $args ): bool {
+      return isset( $args[ $field ] ) && (string) $args[ $field ] !== '';
+    };
+    if ( ( $given( 'client_id' ) || $given( 'job_id' ) ) && !self::ensure_table() ) {
+      return [];
+    }
     $where = [ 'time >= %s' ];
-    $params = [ gmdate( 'Y-m-d H:i:s', time() - (int) ( $args['days'] ?? self::KEEP_DAYS ) * DAY_IN_SECONDS ) ];
+    $params = [ gmdate( 'Y-m-d H:i:s', !empty( $args['since'] ) ? (int) $args['since'] : time() - (int) ( $args['days'] ?? self::KEEP_DAYS ) * DAY_IN_SECONDS ) ];
+    if ( !empty( $args['until'] ) ) {
+      $where[] = 'time <= %s';
+      $params[] = gmdate( 'Y-m-d H:i:s', (int) $args['until'] );
+    }
     if ( !empty( $args['user_id'] ) ) {
       $where[] = 'user_id = %d';
       $params[] = (int) $args['user_id'];
     }
-    foreach ( [ 'client', 'tool' ] as $field ) {
-      if ( !empty( $args[ $field ] ) ) {
+    foreach ( [ 'client', 'tool', 'client_id', 'job_id' ] as $field ) {
+      if ( $given( $field ) ) {
         $where[] = "$field = %s";
         $params[] = (string) $args[ $field ];
       }
+    }
+    // Only what is still to undo: not undone yet, and not the record of an undo itself.
+    if ( !empty( $args['pending_only'] ) ) {
+      $where[] = 'undone_at IS NULL AND undo_of IS NULL AND tool <> %s';
+      $params[] = self::UNDO_TOOL;
     }
     $params[] = max( 1, min( 200, (int) ( $args['limit'] ?? 50 ) ) );
     $rows = $wpdb->get_results( $wpdb->prepare(
@@ -804,6 +889,8 @@ class Meow_MWAI_Labs_MCP_Undo {
       'time' => strtotime( $row['time'] . ' UTC' ),
       'user' => $user ? $user->display_name : '',
       'client' => $row['client'],
+      'clientId' => $row['client_id'] ?? '',
+      'jobId' => $row['job_id'] ?? '',
       'tool' => $row['tool'],
       'objectType' => $row['object_type'],
       'objectId' => $row['object_id'],

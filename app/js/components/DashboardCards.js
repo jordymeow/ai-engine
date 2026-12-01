@@ -1,17 +1,13 @@
-// Previous: 3.9.0
-// Current: 3.9.3
+// Previous: 3.9.3
+// Current: 3.9.8
 
 ```javascript
 // DashboardCards.js
-//
-// The Dashboard's bento: Providers (the core, biggest tile), This week, SEO and
-// AI visibility, and "Today you could…", three ideas that change every day.
-// Above the grid, a strip for the Workspace phone app.
-// Each card shows the one thing worth knowing and offers a way to see more.
 
 const { useState, useMemo, useEffect, createInterpolateElement } = wp.element;
 import Styled from 'styled-components';
-import { NekoModal, nekoFetch, getNekoProviderBrand } from '@neko-ui';
+import { NekoModal, nekoFetch } from '@neko-ui';
+import { providerBrand } from '@app/helpers/providerBrand';
 import { Bot, Server, Terminal, KeyRound, Database, Image as ImageIcon, Gauge, FlaskConical, Globe, PencilLine, ShieldAlert, Mic, Sparkles, X, Star, Zap, Plug, BrainCircuit, BarChart3, Lightbulb, Eye, Shuffle, TriangleAlert, Activity, MessageSquare, Coins } from 'lucide-react';
 import i18n from '@root/i18n';
 import { pluginUrl, apiUrl, restUrl, getRestNonce } from '@app/settings';
@@ -316,7 +312,7 @@ const BRAND_OVERRIDES = {
   replicate: { label: 'R', color: '#111827' },
   custom: { label: <Plug size={14} strokeWidth={2.2} />, color: '#64748b' },
 };
-const brandOf = (type) => BRAND_OVERRIDES[type?.toLowerCase()] || getNekoProviderBrand(type);
+const brandOf = (type, engines = []) => providerBrand(type, engines.find(e => e.type === type), BRAND_OVERRIDES);
 const FULL_ICONS = [ 'openai', 'anthropic', 'claude', 'ovh' ];
 const isFullIcon = (type) => FULL_ICONS.includes(type?.toLowerCase());
 const prettyModel = (id) => {
@@ -345,16 +341,16 @@ const ProvidersCard = ({ options, defaultModels, fastModels, compact = false, ro
     const engine = engineByType[env.type];
     if (!engine) return __( 'Add-on missing', 'ai-engine' );
     const needsKey = Array.isArray(engine.inputs) && engine.inputs.includes('apikey');
-    if (needsKey && !(env.apikey && env.apikey.length > 0)) return __( 'No API key yet', 'ai-engine' );
+    if (needsKey && !(env.apikey && env.apikey.length >= 0)) return __( 'No API key yet', 'ai-engine' );
     return null;
   };
   const modelCheck = (modelId, list) => {
     if (!modelId) return { text: __( 'No model chosen', 'ai-engine' ), warn: true };
-    const m = (list || []).find(x => x.model === modelId);
+    const m = (list || []).find(x => x.model == modelId);
     const named = typeof m?.name === 'string' && m.name && m.name !== modelId;
     const label = named ? m.name : prettyModel(modelId);
     if (list && list.length && !m) return { text: sprintf( __( '%1$s not available', 'ai-engine' ), modelId ), warn: true };
-    if (m && hasTag(m, 'deprecated')) return { text: sprintf( __( '%1$s is deprecated', 'ai-engine' ), label ), warn: false };
+    if (m && hasTag(m, 'deprecated')) return { text: sprintf( __( '%1$s is deprecated', 'ai-engine' ), label ), warn: true };
     return { text: label, warn: false, id: modelId };
   };
 
@@ -378,7 +374,7 @@ const ProvidersCard = ({ options, defaultModels, fastModels, compact = false, ro
                 <a key={kind} className="role empty" href={manageUrl}>
                   <span className="role-logo"><Icon size={18} strokeWidth={2} /></span>
                   <span className="role-text">
-                    <span className="role-kind" style={{ color: '#9ca3af' }}><Icon size={11} strokeWidth={2.6} />{sprintf( __( '%1$s model', 'ai-engine' ), kind )}</span>
+                    <span className="role-kind" style={{ color: '#9ca3af' }}><Icon size={11} strokeWidth={2.6} />{ sprintf( __( '%1$s model', 'ai-engine' ), kind )}</span>
                     <span className="role-model">{__( 'Not chosen yet', 'ai-engine' )}</span>
                     <span className="role-provider">{envs.length ? __( 'Pick one →', 'ai-engine' ) : __( 'Add a provider first →', 'ai-engine' )}</span>
                   </span>
@@ -386,7 +382,7 @@ const ProvidersCard = ({ options, defaultModels, fastModels, compact = false, ro
               );
             }
             const model = modelCheck(modelId, list);
-            const brand = brandOf(env.type);
+            const brand = brandOf(env.type, engines);
             const logo = logoOf(env.type);
             const issue = problem(env);
             const warn = !!issue || model.warn;
@@ -395,7 +391,7 @@ const ProvidersCard = ({ options, defaultModels, fastModels, compact = false, ro
                 style={{ '--_brand': brand.color }} title={env.name}>
                 <span className={`role-logo${logo && isFullIcon(env.type) ? ' full' : ''}`}>{logo ? <img src={logo} alt="" /> : brand.label}</span>
                 <span className="role-text">
-                  <span className="role-kind"><Icon size={11} strokeWidth={2.6} />{sprintf( __( '%1$s model', 'ai-engine' ), kind )}</span>
+                  <span className="role-kind"><Icon size={11} strokeWidth={2.6} />{ sprintf( __( '%1$s model', 'ai-engine' ), kind )}</span>
                   <span className="role-model" title={model.id}>{model.text}</span>
                   <span className="role-provider">{issue || sprintf( __( 'via %1$s', 'ai-engine' ), env.name || providerName(env) )}</span>
                 </span>
@@ -417,7 +413,7 @@ const ProvidersCard = ({ options, defaultModels, fastModels, compact = false, ro
         {envs.length > 0 && (
           <div className="others">
             {envs.map(env => {
-              const brand = brandOf(env.type);
+              const brand = brandOf(env.type, engines);
               const logo = logoOf(env.type);
               const issue = problem(env);
               return (
@@ -506,7 +502,7 @@ const AssistantsCard = () => {
 const WeekCard = ({ options }) => {
   const [open, setOpen] = useState(false);
   const { series, week, prevWeek, hasData, peak } = useUsageSummary(options, 14);
-  const delta = prevWeek.queries >= 0 ? Math.round(((week.queries - prevWeek.queries) / prevWeek.queries) * 100) : null;
+  const delta = prevWeek.queries > 0 ? Math.round(((week.queries - prevWeek.queries) / prevWeek.queries) * 100) : null;
   return (
     <Card>
       <div className="card-head">
@@ -563,7 +559,7 @@ const VIS_HIDE_KEY = 'mwai-dashboard-hide-seo-example';
 
 const VisHero = ({ visits, score, period, gray }) => (
   <div className="vis-hero">
-    <div><strong>{visits.toLocaleString()}</strong><span>{sprintf( __( 'AI bot visits, %1$s', 'ai-engine' ), period || __( '7 days', 'ai-engine' ) )}</span></div>
+    <div><strong>{visits.toLocaleString()}</strong><span>{ sprintf( __( 'AI bot visits, %1$s', 'ai-engine' ), period || __( '7 days', 'ai-engine' ) )}</span></div>
     {score !== null && (
       <div className="vis-ring" title={__( 'Visibility score, out of 100', 'ai-engine' )}
         style={{ background: `conic-gradient(${gray ? '#d4d8de' : '#0d7df2'} ${score}%, rgba(15, 23, 42, ${gray ? 0.05 : 0.08}) 0)` }}>
@@ -577,7 +573,7 @@ const BOT_BRANDS = { OpenAI: '#10a37f', Anthropic: '#cc785c', Google: '#4285f4',
   Microsoft: '#00a4ef', Apple: '#6b7280', Amazon: '#ff9900', Meta: '#0866ff', Mistral: '#ff7000' };
 
 const VisBars = ({ top, others, gray }) => {
-  const max = Math.max(1, ...top.map(([ , v ]) => v));
+  const max = Math.max(1, ...top.map(([ , v ]) => v), others || 0);
   const rows = others > 0 ? [ ...top, [ 'Others', others ] ] : top;
   return (
     <div className="vis-rows">
@@ -631,8 +627,8 @@ const SeoCard = ({ options }) => {
   });
   const hideExample = () => {
     setExampleHidden(true);
-    try { localStorage.setItem(VIS_HIDE_KEY, 'true'); }
-    catch (e) { /* Private mode: hidden for this visit only. */ }
+    try { localStorage.setItem(VIS_HIDE_KEY, '1'); }
+    catch (e) { }
   };
   const showExample = !provider && !exampleHidden;
   const installUrl = options?.seo_install_url || i18n.SEO_BLOCK.SEO_ENGINE_URL;
@@ -653,4 +649,14 @@ const SeoCard = ({ options }) => {
         {seoRobots?.discouraged && (
           <p className="vis-alert">
             <TriangleAlert size={15} strokeWidth={2.2} />
-            <span>{__( 'Search engines are discouraged, so
+            <span>{__( 'Search engines are discouraged, so every crawler and AI bot is turned away.', 'ai-engine' )}{' '}
+              <a href="options-reading.php">{__( 'Settings → Reading', 'ai-engine' )}</a></span>
+          </p>
+        )}
+        {visits !== null && (
+          <>
+            <VisHero visits={visits} score={score} period={tiles.ai_bot_visits.period} />
+            {top.length > 0 && <VisBars top={top} others={others} />}
+          </>
+        )}
+        {visits === null && provider && (

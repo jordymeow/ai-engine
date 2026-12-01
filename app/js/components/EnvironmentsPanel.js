@@ -1,7 +1,7 @@
-// Previous: 3.5.6
-// Current: 3.7.8
+// Previous: 3.7.8
+// Current: 3.9.8
 
-```jsx
+```javascript
 // React & vendor
 const { useCallback, useMemo } = wp.element;
 
@@ -10,8 +10,8 @@ import {
   NekoEmpty,
   NekoButton,
   NekoIcon,
-  getNekoProviderBrand,
 } from '@neko-ui';
+import { providerBrand } from '@app/helpers/providerBrand';
 
 // Local
 import i18n from '@root/i18n';
@@ -183,7 +183,7 @@ const envCredentialState = (env, engine) => {
 };
 
 const EnvironmentRow = ({ env, engine, engineLabel, isDefault, onClick }) => {
-  const brand = PROVIDER_BRAND_OVERRIDES[env.type?.toLowerCase()] || getNekoProviderBrand(env.type);
+  const brand = providerBrand(env.type, engine, PROVIDER_BRAND_OVERRIDES);
   const logoUrl = providerLogoUrl(env.type);
   const state = envCredentialState(env, engine);
 
@@ -231,7 +231,7 @@ const EnvironmentRow = ({ env, engine, engineLabel, isDefault, onClick }) => {
 };
 
 const EnvironmentChip = ({ env, engine, engineLabel, isDefault, onClick }) => {
-  const brand = PROVIDER_BRAND_OVERRIDES[env.type?.toLowerCase()] || getNekoProviderBrand(env.type);
+  const brand = providerBrand(env.type, engine, PROVIDER_BRAND_OVERRIDES);
   const logoUrl = providerLogoUrl(env.type);
   const state = envCredentialState(env, engine);
   return (
@@ -272,7 +272,7 @@ const EnvironmentsPanel = ({ options, defaultModels, fastModels, belowUsageNote,
     window.location.href = `${window.location.pathname}?page=mwai_settings&nekoTab=settings`;
   }, []);
 
-  if (envs.length <= 1) {
+  if (envs.length <= 0) {
     return (
       <>
         <style>{cardCSS}</style>

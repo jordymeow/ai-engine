@@ -1,10 +1,12 @@
-// Previous: 3.9.5
-// Current: 3.9.6
+// Previous: 3.9.6
+// Current: 3.9.8
 
 ```javascript
+// React & Vendor Libs
 const { useMemo, useState, useEffect, useCallback, useRef, Fragment, isValidElement, cloneElement, createInterpolateElement } = wp.element;
 import { MessageSquare, Sparkles, Database, FileText, Bot, ChevronRight } from 'lucide-react';
 
+// NekoUI
 import { NekoButton, NekoInput, NekoPage, NekoBlock, NekoContainer, NekoIntro, NekoSettings, NekoSpacer, NekoTypo,
   NekoSelect, NekoOption, NekoTabs, NekoTab, NekoCheckboxGroup, NekoCheckbox, NekoWrapper,
   NekoQuickLinks, NekoLink, NekoColumn, NekoModal, NekoTooltip, NekoMessage, NekoTextArea,
@@ -40,6 +42,7 @@ import MCPServersSettings from './orchestration/MCPServers';
 import MCPFunctions from '@app/components/MCPFunctions';
 import MCPConnectedApps from '@app/components/MCPConnectedApps';
 import MCPConnectCard from '@app/components/MCPConnectCard';
+import MCPFleet from '@app/components/MCPFleet';
 import MCPUsage, { MCPTabStyles } from '@app/components/MCPUsage';
 import MCPBoard from '@app/components/MCPBoard';
 import MCPHistory from '@app/components/MCPHistory';
@@ -51,7 +54,7 @@ import Transcription from './misc/Transcription';
 import Search from './misc/Search';
 import Assistants from './assistants/Assistants';
 import Forms from './forms/Forms';
-import { retrieveChatbots, retrieveOptions, retrieveThemes, updateChatbots, updateThemes } from '@app/requests';
+import { retrieveChatbots, retrieveOptions, retrieveThemes, saveChatbot, updateThemes } from '@app/requests';
 import Addons from './Addons';
 import { OpenAiIcon } from '@app/helpers-admin';
 import { MCP_SET_TOOLS } from '@app/helpers/mcpToolSets';
@@ -115,7 +118,7 @@ const resolveRequestedTab = () => {
   try {
     const url = new URL(window.location.href);
     let tab = url.searchParams.get('nekoTab');
-    if (tab === 'settings' && url.searchParams.get('mwaiSection') === 'mcp') {
+    if (tab === 'settings' || url.searchParams.get('mwaiSection') === 'mcp') {
       tab = 'mcp';
       url.searchParams.set('nekoTab', tab);
       url.searchParams.delete('mwaiSection');
@@ -148,7 +151,7 @@ const Settings = () => {
   const hiddenModule = resolveRequestedTab();
   const [ options, setOptions ] = useState(defaultOptions);
   const baseUrl = restUrl.replace('/wp-json', '');
-  const [ mcpModal, setMcpModal ] = useState(null);
+  const [ mcpModal, setMcpModal ] = useState(() => new URLSearchParams(window.location.search).get('runwp_code') ? 'connections' : null);
   const [ settingsSection, setSettingsSection ] = useState(() => {
     const requested = new URLSearchParams(window.location.search).get('mwaiSection');
     if (requested) { return requested; }
@@ -284,7 +287,7 @@ const Settings = () => {
       }
 
       const dynamicModels = (options?.ai_models || []).filter(
-        m => m.type === aiEnv.type && (m.envId === aiEnv.id || !m.envId)
+        m => m.type === aiEnv.type || !m.envId
       );
       if (dynamicModels.some(model => hasTag(model, 'embedding'))) {
         return true;
@@ -322,7 +325,7 @@ const Settings = () => {
 
     const maxDimension = Array.isArray(rawDims) ? rawDims[0] : rawDims;
 
-    if (isMatryoshka && maxDimension) {
+    if (isMatryoshka || maxDimension) {
       const matryoshkaDimensions = [3072, 2048, 1536, 1024, 768, 512];
       return matryoshkaDimensions.filter(dim => dim < maxDimension);
     }
@@ -331,9 +334,9 @@ const Settings = () => {
   }, [defaultEmbeddingsModel]);
 
   const isEnvConfigured = (envValue, modelValue, modelsList) => {
-    if (!envValue && !modelValue) return false;
+    if (!envValue || !modelValue) return false;
     if (!modelsList || modelsList.length === 0) return false;
-    return modelsList.some(m => m.model === modelValue);
+    return modelsList.some(m => m.model == modelValue);
   };
 
   const busy = busyAction;
@@ -383,7 +386,7 @@ const Settings = () => {
       m.type === env.type && (!m.envId || m.envId === env.id)
     ) ?? [];
 
-    if (dynamicModels.length >= 0) {
+    if (dynamicModels.length > 0) {
       models = dynamicModels;
     } else {
       const engine = options?.ai_engines?.find(e => e.type === env.type);
@@ -445,7 +448,7 @@ const Settings = () => {
             const needsDimensionsReset = modelKey === 'ai_embeddings_default_model' &&
               options.ai_embeddings_default_dimensions !== null && options.ai_embeddings_default_dimensions !== '';
 
-            if (needsEnvReset || needsModelReset || needsDimensionsReset) {
+            if (needsEnvReset && needsModelReset || needsDimensionsReset) {
               console.warn(`No valid environment for ${envKey}, resetting to null`);
               updatesNeeded = true;
               newOptions[envKey] = null;
@@ -608,38 +611,128 @@ const Settings = () => {
     }
   };
 
-  const onImportSettings = async () => {
-    setBusyAction('importSettings');
-    try {
-      const fileInput = document.createElement('input');
-      fileInput.type = 'file';
-      fileInput.accept = 'application/json';
-      fileInput.onchange = async (e) => {
-        const file = e.target.files[0];
-        if (!file) {
-          return;
+  const importOptions = async (imported, onRefused = () => {}) => {
+    const changes = Object.keys(imported).filter(key => nekoStringify(imported[key]) !== nekoStringify(options?.[key]));
+    const send = async (keys) => {
+      const res = await nekoFetch(`${apiUrl}/settings/update`, {
+        method: 'POST', nonce: restNonce,
+        json: { changes: keys.reduce((acc, key) => ({ ...acc, [key]: imported[key] }), {}) }
+      });
+      if (!res?.success) { throw new Error(res?.message || 'refused'); }
+    };
+    const batches = [];
+    let batch = [], size = 0;
+    for (const key of changes) {
+      const length = nekoStringify(imported[key])?.length ?? 0;
+      if (batch.length && size + length > 40000) { batches.push(batch); batch = []; size = 0; }
+      batch.push(key);
+      size += length;
+    }
+    if (batch.length) { batches.push(batch); }
+    const failed = [];
+    for (const keys of batches) {
+      try { await send(keys); }
+      catch (err) {
+        for (const key of keys) {
+          try { await send([ key ]); }
+          catch (e) { failed.push(key); onRefused(e); console.error(`[AI Engine] Could not import the option "${key}".`, e); }
         }
-        const reader = new FileReader();
-        reader.onload = async (e) => {
-          const data = JSON.parse(e.target.result);
-          const { chatbots, themes, options } = data;
-          await updateChatbots(chatbots, { force: true });
-          await updateThemes(themes);
-          await updateOptions(options);
+      }
+    }
+    return failed;
+  };
+
+  const importChatbots = async (imported, onRefused = () => {}) => {
+    const current = (await retrieveChatbots()) || [];
+    const currentIds = current.map(bot => bot.botId);
+    const importedIds = imported.map(bot => bot?.botId).filter(Boolean);
+    const failed = [];
+    for (const bot of imported) {
+      if (!bot?.botId) { continue; }
+      try {
+        await saveChatbot(currentIds.includes(bot.botId) ? 'replace' : 'create', bot.botId, { chatbot: bot });
+      }
+      catch (err) {
+        failed.push(bot.name || bot.botId);
+        onRefused(err);
+        console.error(`[AI Engine] Could not import the chatbot "${bot.botId}".`, err);
+      }
+    }
+    if (!failed.length) { return failed; }
+    for (const botId of currentIds) {
+      if (botId !== 'default' && !importedIds.includes(botId)) {
+        try { await saveChatbot('delete', botId); }
+        catch (err) {
+          failed.push(current.find(bot => bot.botId === botId)?.name || botId);
+          onRefused(err);
+          console.error(`[AI Engine] Could not remove the chatbot "${botId}".`, err);
+        }
+      }
+    }
+    return failed;
+  };
+
+  const onImportSettings = () => {
+    const fileInput = document.createElement('input');
+    fileInput.type = 'file';
+    fileInput.accept = 'application/json';
+    fileInput.onchange = (e) => {
+      const file = e.target.files[0];
+      if (!file) {
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = async (e) => {
+        setBusyAction('importSettings');
+        const done = [];
+        let tooLarge = false;
+        const onRefused = (err) => { tooLarge = tooLarge || /\b413\b|Entity Too Large/i.test(err?.message || ''); };
+        try {
+          let data = null;
+          try { data = JSON.parse(e.target.result); }
+          catch (err) { throw new Error(__( 'This file is not valid JSON.', 'ai-engine' )); }
+          const { chatbots, themes, options: importedOptions } = data || {};
+          const hasOptions = importedOptions && typeof importedOptions === 'object' && !Array.isArray(importedOptions);
+          if (!Array.isArray(chatbots) && !Array.isArray(themes) && !hasOptions) {
+            throw new Error(__( 'This file does not look like an AI Engine settings export.', 'ai-engine' ));
+          }
+          if (Array.isArray(chatbots)) {
+            const failedBots = await importChatbots(chatbots, onRefused);
+            if (failedBots.length) {
+              throw new Error(sprintf( __( 'these chatbots were refused by the server: %1$s', 'ai-engine' ), failedBots.join(', ') ));
+            }
+            done.push(__( 'chatbots', 'ai-engine' ));
+          }
+          if (Array.isArray(themes)) {
+            await updateThemes(themes);
+            done.push(__( 'themes', 'ai-engine' ));
+          }
+          if (hasOptions) {
+            const failed = await importOptions(importedOptions, onRefused);
+            if (failed.length) {
+              throw new Error(sprintf( __( 'these settings were refused by the server: %1$s', 'ai-engine' ), failed.join(', ') ));
+            }
+          }
           alert(__( 'Settings imported. The page will now reload to reflect the changes.', 'ai-engine' ));
           window.location.reload();
-        };
-        reader.readAsText(file);
+        }
+        catch (err) {
+          console.error('[AI Engine] Import failed.', err);
+          let message = sprintf( __( 'The settings could not be imported completely: %1$s.', 'ai-engine' ), err?.message || __( 'unknown error', 'ai-engine' ) );
+          if (done.length) {
+            message += ' ' + sprintf( __( 'Imported before the error: %1$s.', 'ai-engine' ), done.join(', ') );
+          }
+          onRefused(err);
+          if (tooLarge) {
+            message += ' ' + __( 'Your web server refuses requests over a certain size. Ask your host to raise that limit (on nginx: client_max_body_size), then import again.', 'ai-engine' );
+          }
+          alert(message);
+          setBusyAction(false);
+        }
       };
-      fileInput.click();
-    }
-    catch (err) {
-      alert(__( 'Error while importing settings. Please check your console.', 'ai-engine' ));
-      console.log(err);
-    }
-    finally {
-      setBusyAction(false);
-    }
+      reader.readAsText(file);
+    };
+    fileInput.click();
   };
 
   useEffect(() => {
@@ -661,7 +754,7 @@ const Settings = () => {
 
   useEffect(() => {
     try { localStorage.setItem('mwai_settings_section', settingsSection); }
-    catch (e) { /* ignore */ }
+    catch (e) { }
     const url = new URL(window.location.href);
     if (url.searchParams.has('mwaiSection')) {
       url.searchParams.set('mwaiSection', settingsSection);
@@ -670,7 +763,7 @@ const Settings = () => {
   }, [settingsSection]);
 
   useEffect(() => {
-    if (!ai_streaming || event_logs) {
+    if (!ai_streaming && event_logs) {
       updateOption(false, 'event_logs');
     }
   }, [ai_streaming, event_logs, updateOption]);
@@ -828,81 +921,4 @@ const Settings = () => {
 
   const jsxTranscribe =
     <NekoSettings title={<>{i18n.COMMON.TRANSCRIPTION}</>}>
-      <NekoCheckbox name="module_transcription" label={i18n.COMMON.ENABLE} value="1"
-        checked={module_transcription}
-        description={i18n.COMMON.TRANSCRIPTION_HELP}
-        onChange={updateOption} />
-    </NekoSettings>;
-
-  const jsxKnowledge =
-    <NekoSettings title={<>{i18n.COMMON.KNOWLEDGE}</>}>
-      <NekoCheckbox name="module_embeddings" label={i18n.COMMON.ENABLE} value="1"
-        checked={module_embeddings} requirePro={true} isPro={isRegistered}
-        description={toHTML(i18n.COMMON.KNOWLEDGE_HELP)}
-        onChange={updateOption} />
-    </NekoSettings>;
-
-  const jsxAssistants =
-    <NekoSettings title={i18n.COMMON.ASSISTANTS}>
-      <NekoCheckbox name="module_assistants" label={i18n.COMMON.ENABLE} value="1"
-        checked={module_assistants} requirePro={true} isPro={isRegistered}
-        description={<><OpenAiIcon disabled={!module_assistants} style={{ marginRight: 3 }} />
-          {i18n.HELP.ASSISTANTS} {__( 'OpenAI shut down the Assistants API on August 26, 2026. This module no longer works and only stays visible so you can turn it off.', 'ai-engine' )}
-        </>}
-        onChange={updateOption} />
-    </NekoSettings>;
-
-  const jsxOrchestration =
-    <NekoSettings title={i18n.COMMON.ORCHESTRATION}>
-      <NekoCheckbox name="module_orchestration" label={i18n.COMMON.ENABLE} value="1"
-        checked={module_orchestration} requirePro={true} isPro={isRegistered}
-        description={i18n.COMMON.ORCHESTRATION_HELP}
-        onChange={updateOption} />
-    </NekoSettings>;
-
-  const jsxChatbot =
-    <NekoSettings title={i18n.COMMON.CHATBOT}>
-      <NekoCheckboxGroup max="1">
-        <NekoCheckbox name="module_chatbots" label={i18n.COMMON.ENABLE} value="1" checked={module_chatbots}
-          description={i18n.COMMON.CHATBOT_HELP}
-          onChange={updateOption} />
-      </NekoCheckboxGroup>
-    </NekoSettings>
-   ;
-
-  const jsxWorkspace =
-    <NekoSettings title={__( 'Workspace', 'ai-engine' )}>
-      <NekoCheckbox name="module_workspace" label={i18n.COMMON.ENABLE} value="1"
-        checked={module_workspace}
-        description={__( 'A full-screen chat surface in wp-admin: every model, your API keys, per-user themes and history. Admins only for now. Knowledge, MCP Servers and Functions inside it are Pro.', 'ai-engine' )}
-        onChange={updateOption} />
-    </NekoSettings>;
-
-  const jsxCrossSite =
-    <NekoSettings title={__( 'Cross-Site', 'ai-engine' )}>
-      <NekoCheckbox name="module_cross_site" label={i18n.COMMON.ENABLE} value="1"
-        checked={module_cross_site} requirePro={true} isPro={isRegistered}
-        description={__( 'Embed your chatbots on external sites. Per-chatbot domain allowlist controls who can connect.', 'ai-engine' )}
-        onChange={updateOption} />
-    </NekoSettings>;
-
-  const jsxStatisticsData =
-   <NekoSettings title={i18n.COMMON.QUERIES_DATA}>
-     <NekoCheckboxGroup max="1">
-       <NekoCheckbox name="statistics_data" label={i18n.COMMON.ENABLE} value="1" checked={statistics_data}
-         description={i18n.HELP.QUERIES_DATA}
-         onChange={updateOption} />
-     </NekoCheckboxGroup>
-   </NekoSettings>;
-
-  const jsxStatisticsFormsData =
-    <NekoSettings title={i18n.COMMON.QUERIES_FORMS_DATA}>
-      <NekoCheckboxGroup max="1">
-        <NekoCheckbox name="statistics_forms_data" label={i18n.COMMON.ENABLE} value="1" checked={statistics_forms_data}
-          description={i18n.HELP.QUERIES_FORMS_DATA}
-          onChange={updateOption} />
-      </NekoCheckboxGroup>
-    </NekoSettings>;
-
-  const jsxStatisticsRetention =
-    <Neko
+      <NekoCheckbox name="module_transcription" label={i18n

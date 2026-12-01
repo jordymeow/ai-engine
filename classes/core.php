@@ -158,6 +158,11 @@ class Meow_MWAI_Core {
     // MCP
     if ( $this->get_option( 'module_mcp' ) ) {
       new Meow_MWAI_Labs_MCP( $this );
+      // The link to a fleet's platform (Run WP). Behind a switch while it is being built:
+      // define( 'MWAI_FLEET', true ) in wp-config.php, or the filter. Off, none of it loads.
+      if ( apply_filters( 'mwai_fleet_enabled', defined( 'MWAI_FLEET' ) && MWAI_FLEET ) ) {
+        new Meow_MWAI_Labs_MCP_Fleet();
+      }
 
       // Core - Core WordPress MCP tools
       if ( $this->mcp_set_on( 'mcp_core' ) ) {
@@ -168,6 +173,12 @@ class Meow_MWAI_Core {
         new Meow_MWAI_Labs_MCP_Ops();
         new Meow_MWAI_Labs_MCP_Extras();
         new Meow_MWAI_Labs_MCP_Shortcodes();
+      }
+
+      // Updates - free, with their own switch (on by default): they update plugins, themes and
+      // WordPress itself, so an owner can keep the WordPress set and leave these out.
+      if ( $this->mcp_set_on( 'mcp_updates' ) ) {
+        new Meow_MWAI_Labs_MCP_Updates();
       }
 
       // Abilities - tools registered by plugins through the WordPress Abilities API
@@ -1516,7 +1527,7 @@ class Meow_MWAI_Core {
 
   // The tool sets Beast Mode turns on. Abilities and Dynamic REST stay out: they expose other
   // plugins' code, which "every AI Engine tool" must never quietly include.
-  public const MCP_BEAST_SETS = [ 'mcp_core', 'mcp_plugins', 'mcp_themes', 'mcp_database', 'mcp_aiengine',
+  public const MCP_BEAST_SETS = [ 'mcp_core', 'mcp_updates', 'mcp_plugins', 'mcp_themes', 'mcp_database', 'mcp_aiengine',
     'mcp_woocommerce', 'mcp_elementor', 'mcp_beaver', 'mcp_polylang', 'mcp_wpml' ];
 
   /**
@@ -1661,7 +1672,7 @@ class Meow_MWAI_Core {
         break;
       }
     }
-    $exists = fn( $id ) => !empty( array_filter( $list, fn( $b ) => ( $b['botId'] ?? '' ) === $id ) );
+    $exists = fn ( $id ) => !empty( array_filter( $list, fn ( $b ) => ( $b['botId'] ?? '' ) === $id ) );
     if ( $action === 'create' ) {
       $bot = is_array( $data ) ? $data : [];
       $botId = $bot['botId'] ?? '';
@@ -1876,7 +1887,7 @@ class Meow_MWAI_Core {
     // A site that already has an environment of that type keeps seeing it, so saved data (or an
     // environment a host provisioned for its customer) still works.
     $envTypes = array_column( $options['ai_envs'] ?? [], 'type' );
-    foreach ( [ 'ovh' => 'OVHcloud', 'sakana' => 'Sakana AI' ] as $type => $name ) {
+    foreach ( [ 'ovh' => 'OVHcloud' ] as $type => $name ) {
       if ( $this->is_partner_provider_enabled( $type ) || in_array( $type, $envTypes, true ) ) {
         $engines[] = [
           'name' => $name,
@@ -1922,18 +1933,18 @@ class Meow_MWAI_Core {
           Meow_MWAI_Engines_XAI::get_models_static()
         );
       }
-      else if ( $engine['type'] === 'sakana' ) {
-        $engine['models'] = apply_filters(
-          'mwai_sakana_models',
-          Meow_MWAI_Engines_Sakana::get_models_static()
-        );
-      }
       else {
+        // An add-on's provider may come with its own list of models (mwai_engines): it is
+        // shown until models are fetched or added for that provider.
+        $fallback = isset( $engine['models'] ) && is_array( $engine['models'] ) ? $engine['models'] : [];
         $engine['models'] = [];
         foreach ( $options['ai_models'] as $model ) {
           if ( $model['type'] === $engine['type'] ) {
             $engine['models'][] = $model;
           }
+        }
+        if ( empty( $engine['models'] ) ) {
+          $engine['models'] = $fallback;
         }
       }
     }
@@ -1974,6 +1985,15 @@ class Meow_MWAI_Core {
         'name' => 'DeepSeek',
         'description' => 'Support for DeepSeek, a Chinese AI company that provides extremely powerful LLM models.',
         'install_url' => 'https://meowapps.com/products/deepseek/',
+        'settings_url' => null,
+        'stars' => 3,
+        'enabled' => false
+      ],
+      [
+        'slug' => 'mwai-sakana',
+        'name' => 'Sakana AI',
+        'description' => 'Support for Sakana AI: Namazu, a model specialized for Japanese, and the Fugu models, with your own API key.',
+        'install_url' => 'https://meowapps.com/products/sakana-ai/',
         'settings_url' => null,
         'stars' => 3,
         'enabled' => false
@@ -2456,13 +2476,10 @@ class Meow_MWAI_Core {
     return $dismissed;
   }
 
-  /**
-   * Sakana AI is offered as a provider only once the partnership is confirmed. Turn it on
-   * with define( 'MWAI_SAKANA', true ) in wp-config.php or the mwai_sakana_enabled filter.
-   */
-  // Turned on with define( 'MWAI_OVH', true ) or define( 'MWAI_SAKANA', true ) in wp-config.php,
-  // or the mwai_ovh_enabled / mwai_sakana_enabled filter. Dev Mode used to reveal OVHcloud, but
-  // any user can switch Dev Mode on, so it was not really hidden.
+  // A partner provider stays hidden until the partnership is live. Turned on with
+  // define( 'MWAI_OVH', true ) in wp-config.php or the mwai_ovh_enabled filter. Dev Mode used to
+  // reveal OVHcloud, but any user can switch Dev Mode on, so it was not really hidden.
+  // (Sakana AI was the other one until 2026-12: it is now the add-on mwai-sakana.)
   public function is_partner_provider_enabled( $type ) {
     $constant = 'MWAI_' . strtoupper( $type );
     return (bool) apply_filters( "mwai_{$type}_enabled", defined( $constant ) && constant( $constant ) );

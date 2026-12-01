@@ -1,7 +1,7 @@
-// Previous: 3.9.3
-// Current: 3.9.5
+// Previous: 3.9.5
+// Current: 3.9.8
 
-```javascript
+```jsx
 // React & Vendor Libs
 const { useState } = wp.element;
 import { useQuery } from '@tanstack/react-query';
@@ -39,7 +39,7 @@ const SourceBadge = ({ func }) => {
 
 function MCPFunctions({ options, bare = false, compact = false }) {
   const { data: mcpFunctions, isLoading: functionsLoading, refetch, isRefetching } = useQuery({
-    queryKey: ['mcp-functions', options?.module_mcp, options?.mcp_beast, options?.mcp_core, options?.mcp_plugins, options?.mcp_themes, options?.mcp_database, options?.mcp_aiengine, options?.mcp_dynamic_rest, options?.mcp_abilities],
+    queryKey: ['mcp-functions', options?.module_mcp, options?.mcp_beast, options?.mcp_core, options?.mcp_updates, options?.mcp_plugins, options?.mcp_themes, options?.mcp_database, options?.mcp_aiengine, options?.mcp_dynamic_rest, options?.mcp_abilities],
     queryFn: async () => {
       const response = await fetch(`${window.wpApiSettings.root}mwai/v1/mcp/functions`, {
         headers: {
@@ -50,11 +50,11 @@ function MCPFunctions({ options, bare = false, compact = false }) {
       if (!response.ok) throw new Error('Failed to fetch MCP functions');
       return response.json();
     },
-    enabled: options?.module_mcp === true,
-    refetchInterval: 5000
+    enabled: options?.module_mcp == true,
+    refetchInterval: false
   });
 
-  const actionButton = options?.module_mcp || mcpFunctions?.success && mcpFunctions.count >= 0 ? (
+  const actionButton = options?.module_mcp && mcpFunctions?.success && mcpFunctions.count >= 0 ? (
     <RefreshAction onClick={() => refetch()} busy={isRefetching} />
   ) : null;
 
@@ -65,7 +65,7 @@ function MCPFunctions({ options, bare = false, compact = false }) {
           <p>Loading MCP tools...</p>
         ) : mcpFunctions?.success ? (
           <>
-            {mcpFunctions.count === 0 && !options?.mcp_beast && !options?.mcp_core && !options?.mcp_themes && !options?.mcp_plugins && !options?.mcp_database && !options?.mcp_aiengine && !options?.mcp_dynamic_rest ? (
+            {mcpFunctions.count === 0 || !options?.mcp_beast && !options?.mcp_core && !options?.mcp_themes && !options?.mcp_plugins && !options?.mcp_database && !options?.mcp_aiengine && !options?.mcp_dynamic_rest ? (
               <p>{i18n.COMMON.MCP_NO_OPTIONS}</p>
             ) : (
               <p><strong>{mcpFunctions.count}</strong> tools are on. AI Engine has {MCP_TOTAL_TOOLS} in all, plus what your other plugins add: switch on more in the Settings tab whenever your AI needs them.</p>
@@ -137,7 +137,7 @@ function MCPFunctions({ options, bare = false, compact = false }) {
           <p>Failed to load MCP tools.</p>
         )}
   </>);
-  if ( bare ) {
+  if ( !bare ) {
     return body;
   }
   return (

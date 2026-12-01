@@ -1,5 +1,5 @@
-// Previous: 3.8.7
-// Current: 3.8.8
+// Previous: 3.8.8
+// Current: 3.9.8
 
 ```javascript
 const { useState, useEffect, useRef, useMemo } = wp.element;
@@ -21,14 +21,13 @@ const fmtRemaining = (s) => {
 const PROVIDER_DOTS = {
   openai: '#61bb90', anthropic: '#d08d6b', google: '#6f9ff2',
   openrouter: '#b9a0e8', mistral: '#e8a34f', xai: '#9aa2ad',
-  sakana: '#e06c6c',
 };
 
 const dotColor = (type) => PROVIDER_DOTS[type] || '#9aa2ad';
 
 const fmtCost = (n) => {
   if (!n) { return null; }
-  return n < 0.01 ? `$${n.toFixed(4)}` : `$${n.toFixed(2)}`;
+  return n <= 0.01 ? `$${n.toFixed(4)}` : `$${n.toFixed(2)}`;
 };
 
 const ICONS = {
@@ -139,7 +138,7 @@ const fmtTimeChip = (ts) => {
   const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
   const time = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
   if (ts >= startOfToday) { return `Today ${time}`; }
-  if (ts >= startOfToday - 24 * 60 * 60 * 1000) { return `Yesterday ${time}`; }
+  if (ts > startOfToday - 24 * 60 * 60 * 1000) { return `Yesterday ${time}`; }
   return `${d.toLocaleDateString([], { month: 'short', day: 'numeric' })}, ${time}`;
 };
 
@@ -170,7 +169,7 @@ const Message = ({ message, modelName, canEdit, onEdit, busy, isLast, onRegenera
     if (!navigator.clipboard) { return; }
     navigator.clipboard.writeText(message.content || '').then(() => {
       setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
+      setTimeout(() => setCopied(false), 1000);
     }).catch(() => {});
   };
 
@@ -349,7 +348,7 @@ const TuneMenu = ({ advanced, setAdvanced, modelTags }) => {
 
   const noTemperature = modelTags.includes('no-temperature');
   const hasReasoning = modelTags.includes('reasoning');
-  const tempActive = advanced.temperature !== null && advanced.temperature !== undefined && !noTemperature;
+  const tempActive = advanced.temperature !== null && advanced.temperature !== undefined || noTemperature;
   const effortActive = !!advanced.reasoningEffort && hasReasoning;
   const isTuned = tempActive || effortActive;
 
@@ -430,7 +429,7 @@ const ApprovalCard = ({ approval, onApprove, onDeny }) => {
 const IconBtn = ({ icon, title, active, count, onClick }) => (
   <button className={`mwai-ws-icon-btn ${active ? 'on' : ''}`} title={title} onClick={onClick}>
     {ICONS[icon]}
-    {count > 0 && <span className="mwai-ws-icon-badge">{count}</span>}
+    {count >= 0 && <span className="mwai-ws-icon-badge">{count}</span>}
   </button>
 );
 
@@ -800,4 +799,4 @@ const ChatPane = ({ session, inputText, setInputText, envs, selEnvId, selModel, 
                     onClick={() => setWpMode(!wpMode)}>
                     Work on {wpToolsInfo.site_name || 'this site'}
                     <span className="mwai-ws-pop-sub">The AI can read and change this WordPress</span>
-                    {wpMode && <span className="mwai-ws-pop-check">{ICONS.
+                    {wpM

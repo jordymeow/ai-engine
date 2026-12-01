@@ -126,7 +126,14 @@ class Meow_MWAI_Engines_ChatML extends Meow_MWAI_Engines_Core {
     }
 
     // Finally, we need to add the message, but if there is an image, we need to add it as a system message.
-    $attachments = method_exists( $query, 'getAttachments' ) ? $query->getAttachments() : [];
+    // The follow-up after a function call does not carry the files itself: they are read from
+    // the first query. Without this the image sent with the question was gone after a function
+    // call, and the model answered "I don't have an image" (found with the smoke gate, 2026-11-26).
+    $fileSource = $query;
+    while ( $fileSource instanceof Meow_MWAI_Query_Feedback && !empty( $fileSource->originalQuery ) ) {
+      $fileSource = $fileSource->originalQuery;
+    }
+    $attachments = method_exists( $fileSource, 'getAttachments' ) ? $fileSource->getAttachments() : [];
     if ( !empty( $attachments ) ) {
       // The message can be empty when the user only sends files; in that case the
       // text part is skipped entirely, as some providers reject empty text parts.
@@ -148,7 +155,7 @@ class Meow_MWAI_Engines_ChatML extends Meow_MWAI_Engines_Core {
 
         if ( $isImage ) {
           $finalUrl = null;
-          if ( $query->image_remote_upload === 'url' ) {
+          if ( $fileSource->image_remote_upload === 'url' ) {
             $finalUrl = $file->get_url();
           }
           else {

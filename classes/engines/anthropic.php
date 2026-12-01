@@ -512,35 +512,15 @@ class Meow_MWAI_Engines_Anthropic extends Meow_MWAI_Engines_ChatML {
         $body['system'] = $systemBlocks;
       }
 
-      // Build the messages. Include the full prior conversation history, otherwise
-      // Claude loses all earlier context on any turn that triggers a function call.
-      // $query->messages holds ONLY the prior history: the current user message
-      // travels separately ($query->message), and the assistant's tool_call
-      // message is replayed by the blocks loop below. Never pop a trailing
-      // assistant entry here: it is genuine history (its removal made Claude
-      // re-answer the PREVIOUS question with the previous tool parameters).
-      // The same slice as the first request sent (see history_messages). The follow-up query
-      // does not inherit maxMessages, so the limit is read from the first query.
-      $history = $this->history_messages( $query->messages, $original->maxMessages ?? null );
-      if ( empty( $history ) ) {
-        $body['messages'][] = [ 'role' => 'user', 'content' => $query->message ];
-      }
-      else {
-        foreach ( $history as $historyMessage ) {
-          $body['messages'][] = $historyMessage;
-        }
-        // The user message that triggered this turn is NOT part of the stored
-        // history (it travels separately as $query->message). Without it,
-        // Claude reads the PREVIOUS question as the current one and "corrects"
-        // the tool call with the previous parameters (e.g. re-searching the
-        // old keyword after a correct new-keyword search).
-        $lastHistory = end( $history );
-        $lastIsSameUserMessage = ( $lastHistory['role'] ?? '' ) === 'user' &&
-          is_string( $lastHistory['content'] ?? null ) &&
-          $lastHistory['content'] === $query->message;
-        if ( !empty( $query->message ) && !$lastIsSameUserMessage ) {
-          $body['messages'][] = [ 'role' => 'user', 'content' => $query->message ];
-        }
+      // The history and the user message, built exactly as the first request built them
+      // (same slice of the history, same files). The follow-up used to rebuild the user
+      // message as plain text, so an image or a PDF sent with the question was gone after a
+      // function call: Claude answered "I don't see an image" or nothing at all, and its
+      // replayed thinking no longer matched what came before it (found with the smoke gate,
+      // 2026-11-26). The assistant's tool_use message is replayed by the blocks loop below.
+      // Never trim or reorder anything here: see history_messages().
+      foreach ( $this->build_messages( $original ) as $message ) {
+        $body['messages'][] = $message;
       }
 
       if ( !empty( $query->blocks ) ) {

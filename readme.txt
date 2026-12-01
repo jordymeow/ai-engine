@@ -5,7 +5,7 @@ Donate link: https://www.patreon.com/meowapps
 Requires at least: 6.0
 Tested up to: 7.1
 Requires PHP: 8.1
-Stable tag: 3.9.7
+Stable tag: 3.9.8
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -54,18 +54,22 @@ AI Engine turns your WordPress site into an intelligent MCP server. AI agents li
 
 **Direct and private.** AI apps connect straight to your site. There is no relay service in between, your credentials never leave WordPress, and the MCP server is free, with no monthly fee and no usage cap.
 
+**A real site, run by an agent.** Here is how I run Offbeat Japan, my travel site, every day with Claude Code through AI Engine's MCP server, and [the full story](https://meowapps.com/wordpress-ai-agent/).
+
+https://www.youtube.com/watch?v=V7GNFdyQNwc
+
 **Undo anything it did.** Every change an assistant makes is recorded with what it replaced: posts, blocks, fields, categories, menus, styles, settings, Elementor pages, plugins and products. Undo it with one click in the MCP tab, or just ask: "undo what you just did". If someone edited the same thing since, the undo stops instead of erasing their work. The full history is kept 30 days.
 
 **It asks before deleting.** New sites ask you before an assistant deletes anything (or, if you prefer, before any site change too): you approve it in one click in the MCP tab. Or keep assistants on drafts only, and publish yourself.
 
-Rather have it set up for you? [Connect WP](https://connectwp.ai/?ref=wporg) by Meow Apps adds your site to ChatGPT or Claude in a few clicks: it signs you in on your own site, passes each request along, and stores nothing.
+Rather have it set up for you? [Connect WP](https://connectwp.ai/?ref=wporg) by Meow Apps, now in the ChatGPT and Claude directories, adds your site to ChatGPT or Claude in a few clicks: it signs you in on your own site, passes each request along, and stores nothing.
 
 Your agent can also add [Today WP](https://todaywp.com/?ref=ai-engine), a read-only MCP server by Meow Apps with current WordPress knowledge (versions, security releases, plugin facts and docs). AI Engine acts on your site, Today WP brings the knowledge.
 
 **What AI Agents Can Do:**
 
 * Create and edit posts, one block at a time
-* Edit pages built with Divi, Avada, WPBakery or SiteOrigin (Elementor and Beaver Builder with Pro)
+* Edit pages built with Breakdance, Divi, Avada, WPBakery or SiteOrigin (Elementor and Beaver Builder with Pro)
 * Manage menus, CSS, site styles, and block theme headers, footers and templates
 * Write SEO titles and descriptions in Yoast SEO, Rank Math, All in One SEO, SEOPress, The SEO Framework or Slim SEO
 * Fill in Advanced Custom Fields (ACF)
@@ -73,6 +77,7 @@ Your agent can also add [Today WP](https://todaywp.com/?ref=ai-engine), a read-o
 * Undo any change, by asking or with one click
 * Moderate comments, share draft previews, manage redirects, and read form entries
 * Manage media files
+* See every pending update and apply them all: plugins, themes and WordPress itself
 * Install and manage plugins
 * Customize themes
 * Run SQL queries
@@ -236,6 +241,23 @@ Start with the [Basics guide](https://ai.thehiddendocs.com/basics/) for installa
 Report security vulnerabilities through the [Patchstack Vulnerability Disclosure Program](https://patchstack.com/database/vdp/9e5fbbbc-964a-4204-8bc0-198f21284efd).
 
 == Changelog ==
+
+= 3.9.8 (2026/12/01) =
+* Add: MCP tools to see every pending update at once, update plugins, themes or all of them, and update WordPress itself.
+* Add: MCP tool that creates a linked Polylang translation of a media item, on the same file, with its metadata and a translated ALT text.
+* Add: The mwai_custom_body filter, to add any field to the request sent to a Custom (OpenAI-Compatible) server.
+* Update: Read-only MCP connections can now read the site's health, pending updates, themes and plugins.
+* Update: When OpenAI shuts down GPT-5, GPT-5 Mini, GPT-5 Nano, GPT-5 Pro and o3 on December 11, chatbots that still use them keep answering on a replacement model, and admins are warned beforehand.
+* Update: The Knowledge screen now warns when Auto Sync still writes to a Chroma Cloud environment, which stops accepting changes on December 7.
+* Update: The Workspace sidebar can now be resized by dragging its edge.
+* Update: Import Settings now works in small requests, names what the server refused, and no longer removes chatbots or says it worked when part of it failed.
+* Fix: Hardened how chatbot messages are rendered.
+* Fix: An image or file sent with a question was lost after a function call, with Claude and the Chat Completions providers (OpenRouter, Mistral, OVH, custom).
+* Fix: A reply ending with a Woo Basics product carousel showed as raw code until the page was reloaded.
+* Fix: Realtime audio on Azure now connects to Azure's current address instead of the retired preview one.
+* Fix: Moving a Knowledge environment now moves Auto Sync with it; if you already moved one, check the Sync environment in Knowledge → Settings.
+* Fix: On a multisite with subsites in subfolders, MCP sign-in discovery returns each subsite's own details.
+* Fix: A closed popup chatbot could block clicks around its icon, and a maximized one no longer shows the "move" pointer.
 
 = 3.9.7 (2026/11/26) =
 * Fix: Gemini ran every streamed tool call with empty arguments, in the Workspace and in chatbots.

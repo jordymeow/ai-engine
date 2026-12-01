@@ -78,15 +78,31 @@
 
 /* ================= Sidebar (panel) ================= */
 #mwai-workspace .mwai-ws-sidebar {
-  width: 272px; min-width: 0; height: 100%; overflow: hidden;
+  position: relative;
+  width: var(--ws-sidebar-w, 272px); min-width: 0; height: 100%; overflow: hidden;
   background: var(--bg-deep); border-right: 1px solid var(--hairline);
   transition: background 0.35s ease, width 0.25s ease, border-color 0.25s ease;
 }
 #mwai-workspace .mwai-ws-sidebar.collapsed { width: 0; border-right-color: transparent; }
 #mwai-workspace .mwai-ws-sidebar-inner {
-  width: 272px; min-width: 272px; height: 100%;
+  width: var(--ws-sidebar-w, 272px); min-width: var(--ws-sidebar-w, 272px); height: 100%;
   display: flex; flex-direction: column;
 }
+/* Drag the right edge to resize the panel (double-click: back to the default width). */
+#mwai-workspace .mwai-ws-sidebar.resizing { transition: none; user-select: none; }
+#mwai-workspace .mwai-ws-sidebar-resizer {
+  position: absolute; top: 0; right: 0; bottom: 0; width: 7px;
+  cursor: col-resize; touch-action: none; z-index: 2;
+}
+#mwai-workspace .mwai-ws-sidebar-resizer::after {
+  content: ''; position: absolute; top: 0; bottom: 0; right: 0; width: 2px;
+  background: var(--accent); opacity: 0; transition: opacity 0.15s ease;
+}
+#mwai-workspace .mwai-ws-sidebar-resizer:hover::after,
+#mwai-workspace .mwai-ws-sidebar-resizer:focus-visible::after,
+#mwai-workspace .mwai-ws-sidebar.resizing .mwai-ws-sidebar-resizer::after { opacity: 0.7; }
+#mwai-workspace .mwai-ws-sidebar-resizer:focus { outline: none; }
+#mwai-workspace .mwai-ws-sidebar.collapsed .mwai-ws-sidebar-resizer { display: none; }
 #mwai-workspace .mwai-ws-brand { display: flex; align-items: center; gap: 10px; padding: 18px 16px 14px; }
 #mwai-workspace .mwai-ws-brand-text { display: flex; flex-direction: column; gap: 1px; }
 #mwai-workspace .mwai-ws-brand-name {

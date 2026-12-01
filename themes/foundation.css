@@ -2254,6 +2254,9 @@ body > textarea[aria-hidden=true][tabindex="-1"] {
   position: relative;
   z-index: 1;
 }
+.mwai-foundation-theme.mwai-window:not(.mwai-open) {
+  pointer-events: none;
+}
 .mwai-foundation-theme.mwai-window .mwai-conversation, .mwai-foundation-theme.mwai-window .mwai-input-text textarea {
   overscroll-behavior: contain;
 }

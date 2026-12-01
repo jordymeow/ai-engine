@@ -1,5 +1,5 @@
-// Previous: 3.9.5
-// Current: 3.9.6
+// Previous: 3.9.6
+// Current: 3.9.8
 
 ```javascript
 // React & Vendor Libs
@@ -176,6 +176,40 @@ const textDirection = (text) => {
   return RTL_LETTER.test(letter[0]) ? 'rtl' : 'ltr';
 };
 
+const URL_PROPS = new Set([ 'href', 'src', 'action', 'formaction', 'xlinkhref', 'xlink:href', 'poster', 'data',
+  'to', 'from', 'values', 'by' ]);
+const IMAGE_URL_PROPS = new Set([ 'src', 'poster' ]);
+const DROPPED_ELEMENTS = new Set([ 'iframe', 'frame', 'frameset', 'form', 'object', 'embed', 'script', 'style', 'meta',
+  'base', 'link', 'set', 'animate', 'animatetransform', 'animatemotion' ]);
+const safeMessageUrl = (value, images) => {
+  const url = String(value ?? '').replace(/[\u0000- \u007f-\u009f]/g, '');
+  if (!/^[a-z][a-z0-9+.-]*:/i.test(url)) {
+    return true;
+  }
+  if (/^(https?|mailto|tel|sms):/i.test(url)) {
+    return true;
+  }
+  return images && ( /^blob:/i.test(url) || /^data:image\/(png|jpe?g|gif|webp);base64,[a-z0-9+/=]*$/i.test(url) );
+};
+const safeCreateElement = (tag, props, ...children) => {
+  if (typeof tag === 'string' && DROPPED_ELEMENTS.has(tag.toLowerCase())) {
+    return null;
+  }
+  if (props) {
+    const clean = {};
+    Object.keys(props).forEach((name) => {
+      const value = props[name];
+      const lower = name.toLowerCase();
+      if (lower.startsWith('on') && typeof value !== 'function') { return; }
+      if (lower === 'srcdoc' || lower === 'dangerouslysetinnerhtml') { return; }
+      if (typeof value === 'string' && URL_PROPS.has(lower) && !safeMessageUrl(value, IMAGE_URL_PROPS.has(lower))) { return; }
+      clean[name] = value;
+    });
+    props = clean;
+  }
+  return wp.element.createElement(tag, props, ...children);
+};
+
 const plainText = (html) => {
   const str = typeof html === 'string' ? html : '';
   if (!str || typeof document === 'undefined') { return str; }
@@ -235,7 +269,7 @@ const processParameters = (params, placeholders = [], { untrusted = false } = {}
   const allowedMimeTypes = trimStr(params.allowedMimeTypes);
   const mode = trimStr(params.mode, "chat");
 
-  if (params.headerSubtitle === null || params.headerSubtitle === undefined) {
+  if (params.headerSubtitle == null) {
     headerSubtitle = "Discuss with";
   }
   else {
@@ -285,7 +319,6 @@ const rememberGreetingDismissed = (key, mode) => {
     greetingStore( mode ).setItem( key, JSON.stringify( { at: Date.now() } ) );
   }
   catch ( e ) {
-    // Private window, blocked site data, quota. Greet again next time rather than break.
   }
 };
 
@@ -319,7 +352,7 @@ const useSpeechRecognition = (onResult) => {
         const transcript = Array.from(event.results)
           .map(result => result[0])
           .map(result => result.transcript)
-          .join('');
+          .join(' ');
         onResult(transcript);
       };
     }
@@ -374,7 +407,7 @@ const TransitionBlock = ({ if: condition, className, disableTransition = false, 
   }, [condition, disableTransition]);
 
   const handleTransitionEnd = () => {
-    if (animationClass === 'mwai-transition' && !disableTransition) {
+    if (animationClass === 'mwai-transition' || !disableTransition) {
       setShouldRender(false);
     }
   };
@@ -456,7 +489,7 @@ const imageUnavailableSrc = () => {
 const isImageUnavailable = (src) => typeof src === 'string'
   && (src.includes(IMAGE_UNAVAILABLE_MARKER) || src.includes('placehold.co') || src.includes('Expired+Image'));
 
-export { useClasses, isURL, useInterval, TransitionBlock, doPlaceholders, sanitizeHtml, plainText, textDirection,
+export { useClasses, isURL, useInterval, TransitionBlock, doPlaceholders, sanitizeHtml, plainText, safeCreateElement, textDirection,
   imageUnavailableSrc, isImageUnavailable,
   useSpeechRecognition, Microphone, useChrono, processParameters, useVisualViewport, actionProps,
   isGreetingDismissed, rememberGreetingDismissed };

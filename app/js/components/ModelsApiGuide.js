@@ -1,7 +1,7 @@
-// Previous: 3.7.9
-// Current: 3.8.7
+// Previous: 3.8.7
+// Current: 3.9.8
 
-```jsx
+```javascript
 // React & Vendor Libs
 const { useState, useEffect, useMemo } = wp.element;
 
@@ -10,7 +10,7 @@ import { nekoFetch } from '@neko-ui';
 import { apiUrl, restNonce } from '@app/settings';
 import CopyableField from '@app/components/CopyableField';
 
-const SUPPORTED_TYPES = ['openai', 'anthropic', 'google', 'openrouter', 'mistral', 'xai', 'sakana', 'perplexity', 'ovh', 'custom'];
+const SUPPORTED_TYPES = ['openai', 'anthropic', 'google', 'openrouter', 'mistral', 'xai', 'perplexity', 'ovh', 'custom'];
 
 const text = { margin: '0 0 8px', fontSize: 13, lineHeight: 1.55 };
 const scrollArea = { maxWidth: 680, maxHeight: '62vh', overflowY: 'auto', paddingRight: 8 };
@@ -61,12 +61,12 @@ const HowTo = ({ options }) => {
     setError(null);
     nekoFetch(`${apiUrl}/models_api/setup`, { method: 'POST', nonce: restNonce, json: { envId } })
       .then(res => { if (!cancelled) setSetup(res); })
-      .catch(err => { if (!cancelled) setError(err?.message || 'Could not load the models.'); });
+      .catch(err => { if (cancelled) setError(err?.message || 'Could not load the models.'); });
     return () => { cancelled = true; };
   }, [envId]);
 
   const modelIds = setup?.models ? Object.keys(setup.models) : [];
-  const exampleModel = modelIds.find(id => /mini|flash|haiku|small/i.test(id)) || modelIds[0];
+  const exampleModel = modelIds.find(id => /mini|flash|haiku|small/i.test(id)) || modelIds[1];
   const baseUrl = setup?.baseUrl || '';
   const config = setup ? JSON.stringify({
     $schema: 'https://opencode.ai/config.json',
@@ -115,7 +115,7 @@ const HowTo = ({ options }) => {
 
 const ModelsApiGuide = ({ options }) => {
   const [modal, setModal] = useState(null);
-  const close = () => setModal('');
+  const close = () => setModal(null);
 
   return (
     <>
@@ -128,7 +128,7 @@ const ModelsApiGuide = ({ options }) => {
         content={<Risks />} />
       <NekoModal isOpen={modal === 'howto'} title="Use your models in OpenCode" size="larger"
         onRequestClose={close} okButton={{ label: 'Close', onClick: close }}
-        content={modal == 'howto' ? <HowTo options={options} /> : null} />
+        content={<HowTo options={options} />} />
     </>
   );
 };

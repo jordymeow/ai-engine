@@ -52,8 +52,17 @@ class Meow_MWAI_Labs_MCP_OAuth {
   private $table_clients;
   private $table_tokens;
 
+  // The one instance, for the modules that create or change a connection themselves
+  // (labs/mcp-fleet.php pairs a site with a platform without a browser sign-in).
+  private static $instance = null;
+
+  public static function instance(): ?self {
+    return self::$instance;
+  }
+
   public function __construct( $core, $mcp ) {
     global $wpdb;
+    self::$instance = $this;
     $this->core = $core;
     $this->mcp = $mcp;
     $this->logging = method_exists( $mcp, 'is_logging_enabled' ) ? $mcp->is_logging_enabled() : false;
@@ -98,6 +107,9 @@ class Meow_MWAI_Labs_MCP_OAuth {
     if ( strpos( $path, '/.well-known/' ) !== 0 ) {
       return;
     }
+    if ( !$this->switch_to_wellknown_site( $path ) ) {
+      return;
+    }
     if ( $this->is_own_wellknown( $path, '/.well-known/oauth-protected-resource' ) ) {
       if ( $this->logging ) {
         error_log( '[AI Engine MCP OAuth] Host-root PRM hit: ' . $path );
@@ -118,6 +130,47 @@ class Meow_MWAI_Labs_MCP_OAuth {
       }
       $this->emit_json( $this->openid_configuration() );
     }
+    // Not one of ours after all (another plugin's document, an unknown one): the request goes
+    // on as the main site's. Without this it went on switched to the subsite, with its
+    // options and addresses (found in review, 2026-12-01).
+    if ( is_multisite() && ms_is_switched() ) {
+      restore_current_blog();
+    }
+  }
+
+  /**
+   * Subdirectory multisite: /.well-known/ at the host root is always handled by the main site,
+   * so a subsite's discovery URL (/.well-known/oauth-authorization-server/fr/wp-json/mcp/v1)
+   * was answered with the MAIN site's issuer. The client then refused it, or registered and
+   * signed in on the main site and got a token the subsite does not know, since clients and
+   * tokens are stored per site (wp.org, Jochem, 2026-11-26).
+   *
+   * Switches to the site named by the path that follows the document name, so rest_url()
+   * builds that site's metadata. Returns false when that site does not run MCP: answering for
+   * it would advertise endpoints that do not exist there. No restore on success: the caller
+   * prints the metadata and exits.
+   */
+  private function switch_to_wellknown_site( $path ) {
+    if ( !is_multisite() || is_subdomain_install() ) {
+      return true;
+    }
+    if ( !preg_match( '#^/\.well-known/[a-z-]+(/.+)$#', $path, $m ) ) {
+      return true;
+    }
+    $site = get_site_by_path( get_site()->domain, trailingslashit( $m[1] ) );
+    if ( !$site || (int) $site->blog_id === get_current_blog_id() ) {
+      return true;
+    }
+    switch_to_blog( (int) $site->blog_id );
+    $options = get_option( 'mwai_options' );
+    $plugin = plugin_basename( MWAI_ENTRY );
+    $active = in_array( $plugin, (array) get_option( 'active_plugins', [] ), true )
+      || array_key_exists( $plugin, (array) get_site_option( 'active_sitewide_plugins', [] ) );
+    if ( !$active || empty( $options['module_mcp'] ) ) {
+      restore_current_blog();
+      return false;
+    }
+    return true;
   }
 
   /**
@@ -1257,6 +1310,65 @@ class Meow_MWAI_Labs_MCP_OAuth {
       $client_id,
       $user_id
     ) );
+  }
+
+  /**
+  * A connection created by the site itself, for a user who is signed in and asked for it: no
+  * browser round trip, since the user is already here. Used when an administrator pairs the
+  * site with a fleet's platform. Returns what the other side needs to call and to renew, once:
+  * the tokens are stored hashed, like every other.
+  */
+  public function mint_connection( int $user_id, string $client_name, string $scope ): ?array {
+    if ( !$this->user_can_authorize( $user_id ) ) {
+      return null;
+    }
+    global $wpdb;
+    $client_id = $this->random_token( 32 );
+    $inserted = $wpdb->insert( $this->table_clients, [
+      'client_id' => $client_id,
+      'client_secret_hash' => null,
+      'client_name' => sanitize_text_field( $client_name ),
+      // No redirect address: this client never goes through the authorize screen.
+      'redirect_uris' => wp_json_encode( [] ),
+      'grant_types' => 'refresh_token',
+      'token_endpoint_auth_method' => 'none',
+      'scope' => 'mcp',
+      'created' => current_time( 'mysql', 1 ),
+    ] );
+    if ( !$inserted ) {
+      return null;
+    }
+    $pair = $this->issue_token_pair( $client_id, $user_id, $scope === self::SCOPE_READ ? self::SCOPE_READ : self::SCOPE_FULL )->get_data();
+    return [
+      'client_id' => $client_id,
+      'token' => $pair['access_token'],
+      'refresh_token' => $pair['refresh_token'],
+      'expires_in' => $pair['expires_in'],
+      'token_endpoint' => rest_url( $this->namespace . '/oauth/token' ),
+    ];
+  }
+
+  /** Read-only or full, for a connection that already exists: it applies to the very next call. */
+  public function set_connection_scope( string $client_id, int $user_id, bool $readOnly ): void {
+    $this->set_grant_scope( $client_id, $user_id, $readOnly ? self::SCOPE_READ : self::SCOPE_FULL );
+  }
+
+  /** 'read', 'full', or null when the connection was revoked or has run out. */
+  public function connection_access( string $client_id, int $user_id ): ?string {
+    global $wpdb;
+    $scope = $wpdb->get_var( $wpdb->prepare(
+      "SELECT scope FROM {$this->table_tokens} WHERE client_id = %s AND user_id = %d AND revoked <> %d
+        AND refresh_expires > %s ORDER BY id DESC LIMIT 1",
+      $client_id,
+      $user_id,
+      self::TOKEN_REVOKED,
+      gmdate( 'Y-m-d H:i:s' )
+    ) );
+    return $scope === null ? null : ( $scope === self::SCOPE_READ ? 'read' : 'full' );
+  }
+
+  public function revoke_connection( string $client_id, int $user_id ): void {
+    $this->revoke_grant( $client_id, $user_id );
   }
 
   /** Revoke every row of a grant (one client, one user), rotated ones included. */

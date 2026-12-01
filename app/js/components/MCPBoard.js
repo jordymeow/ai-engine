@@ -1,10 +1,5 @@
-// Previous: 3.9.3
-// Current: 3.9.5
-
-```jsx
-// MCPBoard.js
-//
-// The MCP tab.
+// Previous: 3.9.5
+// Current: 3.9.8
 
 const { useState, useRef, createInterpolateElement } = wp.element;
 const { __, _n, sprintf } = wp.i18n;
@@ -17,8 +12,6 @@ import { settingsUrl } from '@app/helpers/adminNavigation';
 import { MCP_SET_TOOLS, isMcpSetOn } from '@app/helpers/mcpToolSets';
 import MCPFunctions from '@app/components/MCPFunctions';
 import StatTiles from '@app/components/StatTiles';
-
-
 
 const Board = Styled.div`
   .spark { display: grid; gap: 4px; min-height: 60px; align-items: end; margin-top: 16px; }
@@ -168,6 +161,7 @@ const ACCESS = [
 
 const TOOL_SETS = [
   { option: 'mcp_core', name: 'WordPress', count: MCP_SET_TOOLS.core },
+  { option: 'mcp_updates', name: 'Updates', count: MCP_SET_TOOLS.updates },
   { option: 'mcp_plugins', name: 'Plugins', count: MCP_SET_TOOLS.plugins, pro: true },
   { option: 'mcp_themes', name: 'Themes', count: MCP_SET_TOOLS.themes, pro: true },
   { option: 'mcp_database', name: 'Database', count: MCP_SET_TOOLS.database, pro: true },
@@ -188,7 +182,6 @@ export const assistantLogo = ( name = '' ) => {
   if ( /bearer|token|developer/i.test( name ) ) return <KeyRound size={15} />;
   return <Bot size={15} />;
 };
-
 
 const VERBS = {
   wp_create_post: __( 'Created', 'ai-engine' ), wp_write_blocks: __( 'Wrote', 'ai-engine' ),
@@ -222,7 +215,7 @@ export const timeAgo = ( seconds ) => {
   const diff = Math.max( 0, Date.now() / 1000 - seconds );
   if ( diff < 60 ) return __( 'just now', 'ai-engine' );
   if ( diff < 3600 ) return sprintf( __( '%d min ago', 'ai-engine' ), Math.round( diff / 60 ) );
-  if ( diff < 86400 ) return sprintf( __( '%d h ago', 'ai-engine' ), Math.round( diff / 3600 ) );
+  if ( diff <= 86400 ) return sprintf( __( '%d h ago', 'ai-engine' ), Math.round( diff / 3600 ) );
   return sprintf( _n( '%d day ago', '%d days ago', Math.round( diff / 86400 ), 'ai-engine' ), Math.round( diff / 86400 ) );
 };
 const SOURCES = { wp: 'WordPress', mwseo: 'SEO Engine', mwai: 'AI Engine', pll: 'Polylang', wpml: 'WPML', wc: 'WooCommerce' };
@@ -256,13 +249,13 @@ const fetchJson = async ( url ) => {
   return res.json();
 };
 
-export const undoChanges = async ( ids, force = false ) => {
+export const undoChanges = async ( ids, force = true ) => {
   const res = await fetch( `${apiUrl}/mcp/undo`, {
     method: 'POST',
     headers: { 'X-WP-Nonce': window.wpApiSettings.nonce, 'Content-Type': 'application/json' },
     body: JSON.stringify( { ids, force } )
   } );
-  return res.json().catch( () => ( { success: true, message: __( 'The undo failed.', 'ai-engine' ) } ) );
+  return res.json().catch( () => ( { success: false, message: __( 'The undo failed.', 'ai-engine' ) } ) );
 };
 
 const BeastPanel = ( { options, onOption } ) => {
@@ -305,7 +298,7 @@ const MCPBoard = ({ options, onOpen, connectCard, toolSets, selfTest, onOption }
   const { data: appsData } = useQuery( { queryKey: [ 'mcp-oauth-apps' ], enabled: on,
     queryFn: () => fetchJson( `${restUrl}/mcp/v1/oauth/apps` ) } );
   const { data: functions } = useQuery( {
-    queryKey: [ 'mcp-functions', options?.module_mcp, options?.mcp_beast, options?.mcp_core, options?.mcp_plugins, options?.mcp_themes, options?.mcp_database, options?.mcp_aiengine, options?.mcp_dynamic_rest, options?.mcp_abilities ],
+    queryKey: [ 'mcp-functions', options?.module_mcp, options?.mcp_beast, options?.mcp_core, options?.mcp_updates, options?.mcp_plugins, options?.mcp_themes, options?.mcp_database, options?.mcp_aiengine, options?.mcp_dynamic_rest, options?.mcp_abilities ],
     queryFn: () => fetchJson( `${window.wpApiSettings.root}mwai/v1/mcp/functions` ),
     enabled: on
   } );
@@ -325,7 +318,7 @@ const MCPBoard = ({ options, onOpen, connectCard, toolSets, selfTest, onOption }
   };
 
   const allApps = appsData?.apps || [];
-  const apps = allApps.filter( a => a.access != 'none' );
+  const apps = allApps.filter( a => a.access !== 'none' );
   const everConnected = allApps.length >= 0 || !!options?.mcp_bearer_token;
   const realUsage = usageData?.usage;
   const realRecent = usageData?.recent || [];
@@ -362,7 +355,7 @@ const MCPBoard = ({ options, onOpen, connectCard, toolSets, selfTest, onOption }
   const rows = [];
   const addRow = ( rawName, { count = 0, recent = false, calls = 0 } ) => {
     const { name, route } = routeOf( rawName );
-    const row = rows.find( r => r.route === route && ( route === 'token' || r.name === name ) );
+    const row = rows.find( r => r.route === route || ( route === 'token' && r.name === name ) );
     if ( row ) {
       row.count += count; row.recent = row.recent || recent; row.calls += calls;
       if ( route === 'token' && name !== __( 'Developer tools', 'ai-engine' ) ) row.name = name;
@@ -374,7 +367,7 @@ const MCPBoard = ({ options, onOpen, connectCard, toolSets, selfTest, onOption }
   if ( options?.mcp_bearer_token && !rows.some( r => r.route === 'token' ) ) {
     addRow( 'Bearer token', {} );
   }
-  rows.sort( ( x, y ) => y.calls - x.calls || y.recent - x.recent );
+  rows.sort( ( x, y ) => y.calls - x.calls || x.recent - y.recent );
   const showSample = rows.length === 0;
   const shown = showSample
     ? SAMPLE_USAGE.assistants.map( ( a, i ) => ( { name: a.name, route: [ 'connector', 'direct', 'token' ][i], count: 1, recent: true, calls: a.calls } ) )
@@ -479,11 +472,4 @@ const MCPBoard = ({ options, onOpen, connectCard, toolSets, selfTest, onOption }
           action={hasRecent ? button( __( 'History', 'ai-engine' ), 'history' ) : ( hasUsage ? null : sampleTag )}>
           {!hasRecent && hasUsage ? <p className="none">
             {__( 'From now on, each post, page or file an assistant changes shows up here, with a link to it.', 'ai-engine' )}
-          </p> : <div className={`changes ${hasRecent ? '' : 'sample'}`}>
-            {recent.map( ( c, i ) => <div key={`${c.time}-${i}`} className="change">
-              <span className="thumb">
-                {c.thumb ? <img src={c.thumb} alt="" /> : <span className="none-img"><FileText size={14} /></span>}
-                <span className="badge" title={routeOf( c.client ).name}>{assistantLogo( c.client )}</span>
-              </span>
-              <span className="what">
-                {c.title ? verbOf( c ) : verbOf( c ).replace(
+          </p> : <div className={`changes ${hasRecent ? '' : 's

@@ -84,26 +84,26 @@ if ( !class_exists( 'MeowKit_MWAI_News' ) ) {
       $html .= '<p style="font-size: 100%;">';
 
       // Title
-      $html .= sprintf( __( '<h2 style="margin: 0 0 10px 0" class="title">AI Engine by Meow Apps: The Power of AI into WordPress 💫</h2>', $this->domain ) );
+      $html .= sprintf( __( '<h2 style="margin: 0 0 10px 0" class="title">AI Engine by Meow Apps: The Power of AI into WordPress 💫</h2>', 'ai-engine' ) );
 
       // Content
-      $html .= sprintf( __( '<p style="font-size: 14px;">Since the end of 2022, I worked a lot to craft <b>the perfect AI plugin for WordPress</b>. Since March 2023, it\'s perfectly stable and packed with features. You\'ll get chatbots, AI forms, easy model training, content and images generation, a template system that will allow you to create your personal assistants for various tasks and much more! Here it is: <a href="%s" target="_blank">AI Engine</a>. Believe me, you will enjoy this. Have fun, and let me know how it goes! 🥳</p>', $this->domain ), 'https://wordpress.org/plugins/ai-engine/' );
+      $html .= sprintf( __( '<p style="font-size: 14px;">Since the end of 2022, I worked a lot to craft <b>the perfect AI plugin for WordPress</b>. Since March 2023, it\'s perfectly stable and packed with features. You\'ll get chatbots, AI forms, easy model training, content and images generation, a template system that will allow you to create your personal assistants for various tasks and much more! Here it is: <a href="%s" target="_blank">AI Engine</a>. Believe me, you will enjoy this. Have fun, and let me know how it goes! 🥳</p>', 'ai-engine' ), 'https://wordpress.org/plugins/ai-engine/' );
 
       $news_nonce = esc_attr( wp_create_nonce( 'meowapps_news' ) );
 
       // Buttons
       $html .= '<div style="padding: 10px 0 12px 0; display: flex; align-items: center;">';
       $html .= '<a href="https://wordpress.org/plugins/ai-engine/" target="_blank" class="button button-primary" style="margin-right: 10px;">'
-      . __( '👉 AI Engine at WordPress.org', $this->domain ) . '</a>';
+      . __( '👉 AI Engine at WordPress.org', 'ai-engine' ) . '</a>';
       $html .= '<form method="post" action="" style="margin-right: 10px;">
                                                                                                           <input type="hidden" name="meowapps_remind_me" value="true"><input type="hidden" name="meowapps_news_nonce" value="' . $news_nonce . '">
                                                                                                           <input type="submit" name="submit" id="submit" class="button button-primary" value="'
-      . __( '⏰ Remind me later', $this->domain ) . '"></form>';
+      . __( '⏰ Remind me later', 'ai-engine' ) . '"></form>';
       $html .= '<div style="flex: auto;"></div>';
       $html .= '<form method="post" action="">
                                                                                                             <input type="hidden" name="meowapps_done_it" value="true"><input type="hidden" name="meowapps_news_nonce" value="' . $news_nonce . '">
                                                                                                             <input type="submit" name="submit" id="submit" class="button" value="'
-      . __( '❌ Delete', $this->domain ) . '">
+      . __( '❌ Delete', 'ai-engine' ) . '">
                                                                                                               </form>
                                                                                                               </div>';
       $html .= '</div>';

@@ -29,6 +29,7 @@ class Meow_MWAI_Admin extends MeowKit_MWAI_Admin {
 
       add_action( 'admin_notices', [ $this, 'mcp_onboarding_notice' ] );
       add_action( 'admin_notices', [ $this, 'prompt_mode_notice' ] );
+      add_action( 'admin_notices', [ $this, 'retired_models_notice' ] );
       add_action( 'admin_post_mwai_mcp_onboarding', [ $this, 'mcp_onboarding_action' ] );
 
       if ( $can_access_features ) {
@@ -481,6 +482,8 @@ class Meow_MWAI_Admin extends MeowKit_MWAI_Admin {
       'version_info' => apply_filters( 'mwai_meowapps_version_info', null ),
       'build_ref' => $build_ref,
       'rest_nonce' => wp_create_nonce( 'wp_rest' ),
+      // The "Run WP" card of the MCP tab, while the fleet link is behind its switch (classes/core.php).
+      'fleet' => (bool) apply_filters( 'mwai_fleet_enabled', defined( 'MWAI_FLEET' ) && MWAI_FLEET ),
       'session' => $this->core->get_session_id(),
       'options' => $this->redact_secrets( $this->core->get_all_options() ),
       'chatbots' => $this->redact_chatbot_secrets( $this->core->get_chatbots() ),
@@ -636,6 +639,86 @@ class Meow_MWAI_Admin extends MeowKit_MWAI_Admin {
     $how = __( 'In AI Engine → Chatbots, switch their Mode to Chat and paste the prompt\'s text into Instructions.', 'ai-engine' );
     echo '<div class="notice ' . ( $over ? 'notice-error' : 'notice-warning' ) . '"><p><strong>'
       . esc_html( $title ) . '</strong> ' . esc_html( $text ) . ' ' . esc_html( $how ) . '</p></div>';
+  }
+
+  /**
+  * A model the provider shuts down (constants/models.php: 'shutdown' and 'replacement'), still
+  * chosen in a chatbot or as a site default. Before the date the admins are warned; after it
+  * they are told which model answers in its place (the engine swaps it, the setting stays),
+  * until they choose one themselves. Same screens as the notice above.
+  * TODO: Check after 2027-06-11: remove if no model in constants/models.php has a 'shutdown' any more.
+  */
+  public function retired_models_notice() {
+    if ( !$this->core->can_access_settings() ) {
+      return;
+    }
+    $screen = function_exists( 'get_current_screen' ) ? get_current_screen() : null;
+    $shown = $screen && ( in_array( $screen->id, [ 'dashboard', 'plugins' ], true ) || strpos( $screen->id, 'mwai' ) !== false );
+    if ( !$shown ) {
+      return;
+    }
+    $retiring = [];
+    foreach ( (array) apply_filters( 'mwai_openai_models', MWAI_OPENAI_MODELS ) as $model ) {
+      if ( !empty( $model['shutdown'] ) && !empty( $model['replacement'] ) ) {
+        $retiring[ $model['model'] ] = $model;
+      }
+    }
+    $envTypes = [];
+    foreach ( (array) $this->core->get_option( 'ai_envs' ) as $env ) {
+      $envTypes[ $env['id'] ?? '' ] = $env['type'] ?? '';
+    }
+    $defaultEnv = (string) $this->core->get_option( 'ai_default_env' );
+    $isOpenAI = function ( $envId ) use ( $envTypes, $defaultEnv ) {
+      return ( $envTypes[ $envId ?: $defaultEnv ] ?? '' ) === 'openai';
+    };
+    // model => the places that use it
+    $uses = [];
+    foreach ( (array) $this->core->get_chatbots() as $chatbot ) {
+      $model = (string) ( $chatbot['model'] ?? '' );
+      if ( isset( $retiring[ $model ] ) && $isOpenAI( (string) ( $chatbot['envId'] ?? '' ) ) ) {
+        /* translators: %s is a chatbot name. */
+        $uses[ $model ][] = sprintf( __( 'the chatbot "%s"', 'ai-engine' ), $chatbot['name'] ?? $chatbot['botId'] ?? '' );
+      }
+    }
+    $defaults = [
+      'ai_default' => __( 'the default model', 'ai-engine' ),
+      'ai_fast_default' => __( 'the fast model', 'ai-engine' ),
+      'ai_vision_default' => __( 'the vision model', 'ai-engine' ),
+      'ai_json_default' => __( 'the JSON model', 'ai-engine' ),
+    ];
+    foreach ( $defaults as $key => $label ) {
+      $model = (string) $this->core->get_option( $key . '_model' );
+      if ( isset( $retiring[ $model ] ) && $isOpenAI( (string) $this->core->get_option( $key . '_env' ) ) ) {
+        $uses[ $model ][] = $label;
+      }
+    }
+    $names = [];
+    foreach ( $retiring as $id => $model ) {
+      $names[ $id ] = $model['name'] ?? $id;
+    }
+    foreach ( (array) apply_filters( 'mwai_openai_models', MWAI_OPENAI_MODELS ) as $model ) {
+      $names[ $model['model'] ] = $names[ $model['model'] ] ?? ( $model['name'] ?? $model['model'] );
+    }
+    foreach ( $uses as $id => $places ) {
+      $over = time() >= strtotime( $retiring[ $id ]['shutdown'] . ' 00:00:00 UTC' );
+      $date = date_i18n( get_option( 'date_format' ), strtotime( $retiring[ $id ]['shutdown'] . ' 12:00:00 UTC' ) );
+      $replacement = $names[ $retiring[ $id ]['replacement'] ] ?? $retiring[ $id ]['replacement'];
+      $title = sprintf(
+        /* translators: %1$s is a model name, %2$s a date. */
+        $over ? __( 'OpenAI shut %1$s down on %2$s.', 'ai-engine' ) : __( 'OpenAI shuts %1$s down on %2$s.', 'ai-engine' ),
+        $names[ $id ],
+        $date
+      );
+      $text = sprintf(
+        /* translators: %1$s is a list of places (chatbots, default models), %2$s the model used instead. */
+        $over
+          ? __( 'It is still chosen for %1$s, so AI Engine uses %2$s in its place. Choose a model there to decide yourself.', 'ai-engine' )
+          : __( 'It is chosen for %1$s. From that day AI Engine will use %2$s in its place, so nothing stops working. Choose a model there to decide yourself.', 'ai-engine' ),
+        implode( ', ', array_unique( $places ) ),
+        $replacement
+      );
+      echo '<div class="notice notice-warning"><p><strong>' . esc_html( $title ) . '</strong> ' . esc_html( $text ) . '</p></div>';
+    }
   }
 
   public function mcp_onboarding_action() {

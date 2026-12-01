@@ -2210,6 +2210,9 @@ body > textarea[aria-hidden=true][tabindex="-1"] {
   position: relative;
   z-index: 1;
 }
+.mwai-timeless-theme.mwai-window:not(.mwai-open) {
+  pointer-events: none;
+}
 .mwai-timeless-theme.mwai-window .mwai-conversation, .mwai-timeless-theme.mwai-window .mwai-input-text textarea {
   overscroll-behavior: contain;
 }

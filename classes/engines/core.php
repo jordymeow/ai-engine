@@ -528,6 +528,14 @@ class Meow_MWAI_Engines_Core {
     return $reply;
   }
 
+  // The model to use in place of one that is past its shutdown date, or null.
+  public static function replacement_for( $model_info, $envType ): ?string {
+    if ( !is_array( $model_info ) || empty( $model_info['shutdown'] ) || empty( $model_info['replacement'] ) || $envType !== 'openai' ) {
+      return null;
+    }
+    return time() >= strtotime( $model_info['shutdown'] . ' 00:00:00 UTC' ) ? (string) $model_info['replacement'] : null;
+  }
+
   public function retrieve_model_info( $model ) {
     $models = $this->get_models();
     foreach ( $models as $currentModel ) {
@@ -549,6 +557,17 @@ class Meow_MWAI_Engines_Core {
         return;
       }
       $model_info = $this->retrieve_model_info( $query->model );
+      // A model its provider has shut down: the request runs on its replacement, so a chatbot
+      // saved with it keeps answering. The saved setting is not touched, and the admins are
+      // told (Meow_MWAI_Admin::retired_models_notice). Azure is left alone: its deployments
+      // carry their own names and retire on Azure's own dates.
+      // TODO: Check after 2027-06-11: remove if no model in constants/models.php has a 'shutdown' any more.
+      $replacement = self::replacement_for( $model_info, $this->envType );
+      if ( $replacement && ( $replacement_info = $this->retrieve_model_info( $replacement ) ) ) {
+        Meow_MWAI_Logging::warn( sprintf( "The model '%s' was shut down by its provider on %s: using '%s' in its place. Choose a model in the settings to stop seeing this.", $query->model, $model_info['shutdown'], $replacement ) );
+        $query->set_model( $replacement );
+        $model_info = $replacement_info;
+      }
       if ( $model_info === false ) {
         // Provide a more helpful error message for embeddings queries without a configured environment
         if ( $query instanceof Meow_MWAI_Query_Embed && empty( $query->envId ) ) {

@@ -21,7 +21,7 @@ define( 'MWAI_OPENAI_MODELS', [
       'cached' => 0.40,
     ],
     // Above 272K input tokens OpenAI bills the whole request higher (16 / 60 / 0.80). Not computed
-    // here: only the Sakana engine reads a long-context price today.
+    // here: no engine of AI Engine reads a long-context price.
     'type' => 'token',
     'unit' => 1 / 1000000,
     'maxCompletionTokens' => 128000,
@@ -54,7 +54,7 @@ define( 'MWAI_OPENAI_MODELS', [
       'cached' => 0.10,
     ],
     // Above 272K input tokens OpenAI bills the whole request higher (4 / 15 / 0.20). Not computed
-    // here: only the Sakana engine reads a long-context price today.
+    // here: no engine of AI Engine reads a long-context price.
     'type' => 'token',
     'unit' => 1 / 1000000,
     'maxCompletionTokens' => 128000,
@@ -569,6 +569,11 @@ define( 'MWAI_OPENAI_MODELS', [
     */
   [
     'model' => 'gpt-5',
+    // OpenAI shuts it down that day; from then on a request for it runs on the replacement
+    // (same price or lower, except Nano), see Meow_MWAI_Engines_Core::final_checks().
+    // TODO: Remove this model entry after 2027-06-11 (six months after the shutdown).
+    'shutdown' => '2026-12-11',
+    'replacement' => 'gpt-6.1-terra',
     'name' => 'GPT-5',
     'family' => 'gpt-5',
     'features' => ['completion'],
@@ -597,6 +602,11 @@ define( 'MWAI_OPENAI_MODELS', [
     */
   [
     'model' => 'gpt-5-mini',
+    // OpenAI shuts it down that day; from then on a request for it runs on the replacement
+    // (same price or lower, except Nano), see Meow_MWAI_Engines_Core::final_checks().
+    // TODO: Remove this model entry after 2027-06-11 (six months after the shutdown).
+    'shutdown' => '2026-12-11',
+    'replacement' => 'gpt-5.6-luna',
     'name' => 'GPT-5 Mini',
     'family' => 'gpt-5',
     'features' => ['completion'],
@@ -625,6 +635,11 @@ define( 'MWAI_OPENAI_MODELS', [
     */
   [
     'model' => 'gpt-5-nano',
+    // OpenAI shuts it down that day; from then on a request for it runs on the replacement
+    // (same price or lower, except Nano), see Meow_MWAI_Engines_Core::final_checks().
+    // TODO: Remove this model entry after 2027-06-11 (six months after the shutdown).
+    'shutdown' => '2026-12-11',
+    'replacement' => 'gpt-6-luna',
     'name' => 'GPT-5 Nano',
     'family' => 'gpt-5',
     'features' => ['completion'],
@@ -680,6 +695,11 @@ define( 'MWAI_OPENAI_MODELS', [
     */
   [
     'model' => 'gpt-5-pro',
+    // OpenAI shuts it down that day; from then on a request for it runs on the replacement
+    // (same price or lower, except Nano), see Meow_MWAI_Engines_Core::final_checks().
+    // TODO: Remove this model entry after 2027-06-11 (six months after the shutdown).
+    'shutdown' => '2026-12-11',
+    'replacement' => 'gpt-5.6-sol',
     'name' => 'GPT-5 Pro',
     'family' => 'gpt-5',
     'features' => ['completion'],
@@ -827,6 +847,11 @@ define( 'MWAI_OPENAI_MODELS', [
             */
   [
     'model' => 'o3',
+    // OpenAI shuts it down that day; from then on a request for it runs on the replacement
+    // (same price or lower, except Nano), see Meow_MWAI_Engines_Core::final_checks().
+    // TODO: Remove this model entry after 2027-06-11 (six months after the shutdown).
+    'shutdown' => '2026-12-11',
+    'replacement' => 'gpt-6.1-terra',
     'name' => 'o3',
     'family' => 'o3',
     'features' => ['completion'],
@@ -1877,81 +1902,6 @@ define( 'MWAI_PERPLEXITY_MODELS', [
 // Mistral AI Models
 // Models are fetched dynamically from the Mistral API
 define( 'MWAI_MISTRAL_MODELS', [] );
-
-// Sakana AI Models
-// Fetched dynamically from Sakana's /v1/models (ids only); this list is the fallback and
-// supplies the metadata. Wording and figures from Sakana (Ken Nakamura, 2026-10-22 and 10-26).
-// Plain Fugu (and Fugu Cyber) bill at the rate of whichever model Fugu picked, which the API
-// does not reveal yet: they carry no price, so the cost shows as unknown rather than wrong.
-// Fugu's max output is not published: 16,384 is our cap, not Sakana's.
-define( 'MWAI_SAKANA_MODELS', [
-  [
-    'model' => 'fugu',
-    'name' => 'Fugu',
-    'family' => 'fugu',
-    'description' => 'Sakana Fugu: A multi-agent system that orchestrates several frontier models autonomously.',
-    'features' => [ 'completion', 'functions' ],
-    'type' => 'token',
-    'unit' => 1 / 1000000,
-    'maxCompletionTokens' => 16384,
-    'maxContextualTokens' => 1000000,
-    'tags' => [ 'core', 'chat', 'functions', 'reasoning' ],
-  ],
-  [
-    'model' => 'fugu-max',
-    'name' => 'Fugu Max',
-    'family' => 'fugu',
-    'description' => 'Sakana Fugu: A multi-agent system that orchestrates several frontier models autonomously.',
-    'features' => [ 'completion', 'functions' ],
-    'price' => [ 'in' => 2.00, 'out' => 6.00, 'cached' => 0.25 ],
-    'type' => 'token',
-    'unit' => 1 / 1000000,
-    'maxCompletionTokens' => 16384,
-    'maxContextualTokens' => 1000000,
-    'tags' => [ 'core', 'chat', 'functions', 'reasoning' ],
-  ],
-  [
-    'model' => 'fugu-ultra',
-    'name' => 'Fugu Ultra',
-    'family' => 'fugu',
-    'description' => 'Sakana Fugu: A multi-agent system that orchestrates several frontier models autonomously.',
-    'features' => [ 'completion', 'functions' ],
-    'price' => [ 'in' => 5.00, 'out' => 30.00, 'cached' => 0.50 ],
-    // Above 272K tokens of context, Sakana bills Fugu Ultra at the higher rate.
-    'priceLongContext' => [ 'threshold' => 272000, 'in' => 10.00, 'out' => 45.00, 'cached' => 1.00 ],
-    'type' => 'token',
-    'unit' => 1 / 1000000,
-    'maxCompletionTokens' => 16384,
-    'maxContextualTokens' => 1000000,
-    'tags' => [ 'core', 'chat', 'functions', 'reasoning' ],
-  ],
-  [
-    'model' => 'fugu-cyber',
-    'name' => 'Fugu Cyber',
-    'family' => 'fugu',
-    'description' => 'Sakana Fugu: A multi-agent system that orchestrates several frontier models autonomously.',
-    'features' => [ 'completion', 'functions' ],
-    'type' => 'token',
-    'unit' => 1 / 1000000,
-    'maxCompletionTokens' => 16384,
-    'maxContextualTokens' => 1000000,
-    'tags' => [ 'core', 'chat', 'functions', 'reasoning' ],
-  ],
-  [
-    'model' => 'sakana-namazu',
-    'name' => 'Namazu',
-    'family' => 'namazu',
-    'description' => 'Sakana Namazu: A model specialized for Japanese, with built-in web search and code execution.',
-    'features' => [ 'completion', 'functions' ],
-    'price' => [ 'in' => 0.95, 'out' => 4.00, 'cached' => 0.15 ],
-    // 65,536 is Sakana's default max output, and it includes Namazu's thinking.
-    'type' => 'token',
-    'unit' => 1 / 1000000,
-    'maxCompletionTokens' => 65536,
-    'maxContextualTokens' => 256000,
-    'tags' => [ 'core', 'chat', 'functions', 'vision', 'reasoning' ],
-  ],
-] );
 
 // xAI (Grok) Models
 // Models are fetched dynamically from the xAI API. The fallback list below mirrors the

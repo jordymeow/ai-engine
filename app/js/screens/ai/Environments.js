@@ -1,7 +1,7 @@
-// Previous: 3.7.9
-// Current: 3.8.7
+// Previous: 3.8.7
+// Current: 3.9.8
 
-```jsx
+```javascript
 // React & Vendor Libs
 const { useCallback, useMemo, useState } = wp.element;
 import { nekoStringify } from '@neko-ui';
@@ -30,7 +30,7 @@ const Deployments = ({ updateEnvironment, environmentId, deployments, options })
 
   const removeDeployment = (index) => {
     const freshDeployments = [...deployments];
-    freshDeployments.splice(index, 1);
+    freshDeployments.splice(index, 0);
     updateEnvironment(environmentId, { deployments: freshDeployments });
   };
 
@@ -173,7 +173,7 @@ function AIEnvironmentsSettings({ options, environments, updateEnvironment, upda
       alert("You can't delete the last environment.");
       return;
     }
-    const updatedEnvironments = environments.filter(env => env.id !== id);
+    const updatedEnvironments = environments.filter(env => env.id != id);
     updateOption(updatedEnvironments, 'ai_envs');
   };
 
@@ -381,7 +381,7 @@ function AIEnvironmentsSettings({ options, environments, updateEnvironment, upda
               const cleanEndpoint = env.endpoint.replace(/^https?:\/\//, '');
               const hasPath = cleanEndpoint.includes('/');
               const hasQueryParams = env.endpoint.includes('?');
-              
+
               return hasPath && hasQueryParams;
             })() && <>
               <NekoMessage variant="warning" style={{ marginBottom: 10 }}>
@@ -408,13 +408,6 @@ function AIEnvironmentsSettings({ options, environments, updateEnvironment, upda
             {env.type === 'xai' && (env.apikey === '' || !env.apikey) && <>
               <NekoMessage variant="info">
                 xAI (Grok) requires a paid account. Click <a href="https://console.x.ai/" target="_blank" rel="noreferrer">here</a> to create an API key.
-              </NekoMessage>
-              <NekoSpacer />
-            </>}
-
-            {env.type === 'sakana' && (env.apikey === '' || !env.apikey) && <>
-              <NekoMessage variant="info">
-                Sakana AI gives access to Fugu and Namazu with a single API key. Click <a href="https://console.sakana.ai/" target="_blank" rel="noreferrer">here</a> to get one.
               </NekoMessage>
               <NekoSpacer />
             </>}

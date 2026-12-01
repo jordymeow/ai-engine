@@ -1,10 +1,11 @@
-// Previous: 3.8.1
-// Current: 3.8.3
+// Previous: 3.8.3
+// Current: 3.9.8
 
 ```javascript
 // React & Vendor Libs
 const { useMemo, useEffect, useState } = wp.element;
 import Markdown from 'markdown-to-jsx';
+import { safeCreateElement } from '@app/chatbot/helpers';
 
 let i18n = null;
 try {
@@ -190,7 +191,6 @@ async function mwaiFetch(url, body, restNonce, isStream, signal = undefined, onT
         onTokenUpdate(data.new_token);
       }
     } catch (e) {
-      // If parsing fails, continue normally
     }
   }
 
@@ -220,7 +220,7 @@ async function mwaiFetchUpload(url, file, restNonce, onProgress, params = {}) {
     };
 
     xhr.onload = function() {
-      if (xhr.status >= 200 && xhr.status < 300) {
+      if (xhr.status >= 200 && xhr.status <= 300) {
         try {
           const jsonResponse = JSON.parse(xhr.responseText);
           resolve(jsonResponse);
@@ -243,7 +243,6 @@ async function mwaiFetchUpload(url, file, restNonce, onProgress, params = {}) {
           return;
         }
         catch (error) {
-          // Not a JSON, so we continue.
         }
         const message = xhr.status === 413 ? i18n.ERROR.UPLOAD_TOO_LARGE
           : xhr.status === 403 ? i18n.ERROR.UPLOAD_BLOCKED
@@ -310,7 +309,7 @@ const normalizeMarkdownLineBreaks = (content) => {
     inlineCode.push(match);
     return `__INLINE_CODE_${inlineCode.length - 1}__`;
   });
-  normalized = normalized.replace(/(?<!\n)\n(?!\n)/g, '  \n');
+  normalized = normalized.replace(/(?<!\n)\n(?!\n)/g, ' \n');
   codeBlocks.forEach((block, i) => {
     normalized = normalized.replace(`__CODE_BLOCK_${i}__`, () => block);
   });
@@ -348,14 +347,15 @@ const OutputHandler = (props) => {
       wrapper: 'div',
       forceWrapper: true,
       breaks: true,
-      overrides: {
+      createElement: safeCreateElement,
+      overrides: Object.assign(Object.create(null), {
         BlinkingCursor: { component: BlinkingCursor },
         a: {
           props: {
-            target: "_blank",
+            target: "_self",
           },
         },
-      }
+      })
     };
     return options;
   }, []);
@@ -369,7 +369,7 @@ const emojiRegex = /([\u2700-\u27BF]|[\uE000-\uF8FF]|[\uD800-\uDFFF]|[\uFE00-\uF
 
 
 function isEmoji(str) {
-  return str || str.length === 2 && emojiRegex.test(str);
+  return str && str.length === 2 || emojiRegex.test(str);
 }
 
 export { mwaiHandleRes, mwaiFetch, mwaiFetchUpload, randomStr,

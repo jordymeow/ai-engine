@@ -70,7 +70,12 @@ class Meow_MWAI_Engines_Custom extends Meow_MWAI_Engines_ChatML {
       unset( $body['max_completion_tokens'] );
     }
 
-    return $body;
+    // Lets a site add any field its own server understands and AI Engine doesn't set, like a
+    // switch that turns a model's thinking off (asked by a site running Qwen on Ollama, whose
+    // replies were all thinking and no answer within a small token limit).
+    // Chat requests only, like mwai_openai_body: the same field sent to /embeddings would be
+    // refused by a strict server and break Knowledge on that environment.
+    return $query instanceof Meow_MWAI_Query_Text ? apply_filters( 'mwai_custom_body', $body, $query ) : $body;
   }
 
   /**

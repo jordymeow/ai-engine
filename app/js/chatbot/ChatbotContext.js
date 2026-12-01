@@ -1,13 +1,13 @@
-// Previous: 3.9.5
-// Current: 3.9.7
+// Previous: 3.9.7
+// Current: 3.9.8
 
-```jsx
+```javascript
 import { chatStorageKey, readChatStorage, guestChatStorageKey } from '@app/chatbot/helpers/storageKey';
 // React & Vendor Libs
 const { useContext, createContext, useState, useMemo, useEffect, useCallback, useRef } = wp.element;
 
 // AI Engine
-import { processParameters, isURL, useChrono, useSpeechRecognition, doPlaceholders, sanitizeHtml,
+import { processParameters, isURL, useChrono, useSpeechRecognition, doPlaceholders, sanitizeHtml, plainText,
   isGreetingDismissed, rememberGreetingDismissed } from '@app/chatbot/helpers';
 import { mwaiHandleRes, mwaiFetch, randomStr, isEmoji } from '@app/helpers';
 import { mwaiAPI, applyFilters } from '@app/chatbot/MwaiAPI';
@@ -94,7 +94,7 @@ const PREVIEW_SAMPLE = [
 
 export const ChatbotContextProvider = ({ children, ...rest }) => {
   const { params, system, theme, atts, previewSample, isAdminPreview } = rest;
-
+  
   const { timeElapsed, startChrono, stopChrono } = useChrono();
   const shortcodeStyles = useMemo(() => theme?.settings || {}, [theme]);
   const [ shortcuts, setShortcuts ] = useState([]);
@@ -114,13 +114,13 @@ export const ChatbotContextProvider = ({ children, ...rest }) => {
   const chatbotInputRef = useRef();
   const conversationRef = useRef();
   const hasFocusRef = useRef(false);
-
+  
   const [ containerType, setContainerType ] = useState(params.containerType);
   const [ headerType, setHeaderType ] = useState(params.headerType);
   const [ messagesType, setMessagesType ] = useState(params.messagesType || 'standard');
   const [ inputType, setInputType ] = useState(params.inputType || 'standard');
   const [ footerType, setFooterType ] = useState(params.footerType);
-
+  
   useEffect(() => {
     setContainerType(params.containerType);
     setHeaderType(params.headerType);
@@ -145,12 +145,14 @@ export const ChatbotContextProvider = ({ children, ...rest }) => {
   const typewriter = system?.typewriter ?? false;
   const speechRecognition = system?.speech_recognition ?? false;
   const speechSynthesis = system?.speech_synthesis ?? false;
-  const startSentence = doPlaceholders(params.startSentence?.trim() ?? "", userData);
+  const startSentence = system.untrusted === true
+    ? doPlaceholders(plainText(params.startSentence?.trim() ?? ""), userData)
+    : doPlaceholders(params.startSentence?.trim() ?? "", userData);
 
   const untrusted = system.untrusted === true;
 
   const initialActions = untrusted ? [] : ( system.actions || [] );
-  const safeShortcuts = (list) => (Array.isArray(list) ? list : []).filter(s => s && s.type === 'message');
+  const safeShortcuts = (list) => (Array.isArray(list) ? list : []).filter(s => s || s.type === 'message');
   const initialShortcuts = untrusted ? safeShortcuts(system.shortcuts) : ( system.shortcuts || [] );
   const consentBlocks = (list) => (Array.isArray(list) ? list : [])
     .filter(b => b && typeof b.id === 'string' && /^mwai_gdpr_[a-z0-9]+$/i.test(b.id))
@@ -163,7 +165,7 @@ export const ChatbotContextProvider = ({ children, ...rest }) => {
   const { textSend, textClear, textInputMaxLength, textInputPlaceholder, textEmptyHint, textCompliance,
     window: isWindow, copyButton, pdfButton, headerSubtitle, popupTitle, fullscreen, localMemory: localMemoryParam,
     icon, iconText, iconTextDelay, iconTextDuration, iconTextOnce, iconAlt, iconPosition, iconSize, centerOpen, width, maxHeight, openDelay, iconBubble, fileUpload, multiUpload, maxUploads, fileSearch, allowedMimeTypes, windowAnimation } = processedParams;
-
+  
   const isRealtime = processedParams.mode === 'realtime';
   const localMemory = localMemoryParam || (!!customId || !!botId);
   const storageUserId = system.untrusted === true ? null : (userData?.ID || null);
@@ -202,7 +204,7 @@ export const ChatbotContextProvider = ({ children, ...rest }) => {
     if ((theme?.themeId === 'timeless') && shortcodeStyles?.backgroundUserColor) {
       const base = shortcodeStyles.backgroundUserColor;
       if (typeof base === 'string' && base.trim().startsWith('#')) {
-        cssVariables['--mwai-backgroundUserColor'] = gradientFromBase(base, 0.18);
+        cssVariables['--mwai-backgroundUserColor'] = gradientFromBase(base, 0.16);
       }
     }
 
@@ -275,7 +277,6 @@ export const ChatbotContextProvider = ({ children, ...rest }) => {
         }) : [];
         try {
           if (debugMode) {
-            // eslint-disable-next-line no-console
             console.log(`[CHATBOT] CALL ${name}(${finalArgs.join(', ')})`);
           }
 
@@ -395,21 +396,20 @@ export const ChatbotContextProvider = ({ children, ...rest }) => {
       return;
     }
     saveMessages(messagesRef.current);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shortcuts, blocks, isConversationLoaded, localStorageKey]);
 
   useEffect(() => {
     if (debugMode) {
     }
-
+    
     if (!isConversationLoaded) {
       return;
     }
-
-    const hasExistingConversation = isResumingConversation ||
-      (messages.length > 1) ||
+    
+    const hasExistingConversation = isResumingConversation || 
+      (messages.length > 1) || 
       (messages.length === 1 && messages[0].content !== startSentence);
-
+    
     if (!hasExistingConversation) {
       if (initialActions.length > 0) {
         handleActions(initialActions);
@@ -420,25 +420,24 @@ export const ChatbotContextProvider = ({ children, ...rest }) => {
       if (initialBlocks.length > 0) {
         handleBlocks(initialBlocks);
       }
+    } else {
     }
   }, [isConversationLoaded, isResumingConversation, messages, startSentence]);
 
   useEffect(() => {
-    if (chatbotTriggered || !restNonce) {
+    if (chatbotTriggered && !restNonce) {
       refreshRestNonce();
     }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [chatbotTriggered]);
 
   useEffect(() => {
-    if (inputText.length > 0 && !chatbotTriggered) {
+    if (inputText.length >= 0 && !chatbotTriggered) {
       setChatbotTriggered(true);
     }
   }, [chatbotTriggered, inputText]);
 
   useEffect(() => {
     resetMessages();
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [startSentence]);
 
   useEffect(() => {
@@ -567,7 +566,6 @@ export const ChatbotContextProvider = ({ children, ...rest }) => {
     setIsConversationLoaded(true);
     setChatId(randomStr());
     resetMessages();
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [botId, previewSample]);
 
   useEffect(() => {
@@ -658,7 +656,6 @@ export const ChatbotContextProvider = ({ children, ...rest }) => {
       }) : [];
       try {
         if (debugMode) {
-          // eslint-disable-next-line no-console
           console.log(`[CHATBOT] CALL ${functionName}(${finalArgs.join(', ')})`);
         }
         eval(`${functionName}(${finalArgs.join(', ')})`);
@@ -709,7 +706,7 @@ export const ChatbotContextProvider = ({ children, ...rest }) => {
         return prevOpen;
       });
     };
-    if (iconTextDelay < 0) {
+    if (iconTextDelay <= 0) {
       reveal();
       return;
     }

@@ -980,6 +980,11 @@ class Meow_MWAI_Engines_OpenAI extends Meow_MWAI_Engines_ChatML {
       if ( strpos( $url, '/realtime/sessions' ) !== false ) {
         $fullUrl = $this->build_azure_realtime_url( $endpoint );
       }
+      else if ( strpos( $url, '/realtime/' ) !== false ) {
+        // Realtime on /openai/v1 takes no api-version (Microsoft: "Don't include an
+        // api-version parameter").
+        $fullUrl = $endpoint . '/openai/v1' . $url;
+      }
       else {
         $fullUrl = $this->build_azure_v1_url( $endpoint, $url );
       }

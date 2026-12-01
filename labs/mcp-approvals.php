@@ -21,7 +21,7 @@ class Meow_MWAI_Labs_MCP_Approvals {
     'wp_delete_post_meta', 'wp_delete_plugin', 'wp_delete_theme', 'wp_plugin_delete_path', 'wp_theme_delete_path',
     'wc_delete_product', 'wc_delete_review' ];
   private const SITE_CHANGES = [ 'wp_update_option', 'wp_activate_plugin', 'wp_deactivate_plugin', 'wp_install_plugin',
-    'wp_update_plugin', 'wp_install_theme', 'wp_update_theme', 'wp_switch_theme', 'wp_create_user', 'wp_update_user',
+    'wp_update_plugin', 'wp_update_all', 'wp_update_core', 'wp_install_theme', 'wp_update_theme', 'wp_switch_theme', 'wp_create_user', 'wp_update_user',
     'wp_plugin_put_file', 'wp_plugin_alter_file', 'wp_theme_put_file', 'wp_theme_alter_file', 'wp_db_query',
     'wc_bulk_update_stock', 'wc_update_order_status', 'wc_create_refund',
     // AI Engine itself (Pro): what visitors' chatbots say, and Knowledge writes that can't be undone.
@@ -83,6 +83,11 @@ class Meow_MWAI_Labs_MCP_Approvals {
       return null;
     }
     if ( $tool === Meow_MWAI_Labs_MCP_Undo::UNDO_TOOL ) {
+      // A whole job can hold changes to published content: here only one change at a time,
+      // by its ID, is judged. With "job" present the ID below was a decoy (review, 2026-12-01).
+      if ( isset( $args['job'] ) ) {
+        return $live . 'A whole job cannot be undone by an assistant here: undo one change at a time by its ID, or let the owner undo the job in the MCP tab.';
+      }
       $row = is_numeric( $args['id'] ?? null ) ? Meow_MWAI_Labs_MCP_Undo::get( (int) $args['id'] ) : null;
       if ( $row && in_array( $row['object_type'], [ 'post', 'meta', 'post_terms', 'elementor', 'wc_product' ], true )
         && !self::is_live( (int) $row['object_id'] ) ) {
@@ -199,7 +204,9 @@ class Meow_MWAI_Labs_MCP_Approvals {
     return "Waiting for the site owner's approval, so nothing was done yet: {$summary}. Ask the user to approve it in AI Engine → MCP: {$link} . Once they have, call this tool again with exactly the same arguments (within 15 minutes).";
   }
 
-  public static function decide( string $key, bool $approve ): bool {
+  // $via: 'admin' (the MCP tab) or 'platform' (a fleet's platform, by a signed request, see
+  // labs/mcp-fleet.php), kept with the decision so it can be told who gave it.
+  public static function decide( string $key, bool $approve, string $via = 'admin' ): bool {
     $items = self::all();
     if ( !isset( $items[ $key ] ) || $items[ $key ]['status'] !== 'pending' ) {
       return false;
@@ -207,6 +214,7 @@ class Meow_MWAI_Labs_MCP_Approvals {
     $items[ $key ]['status'] = $approve ? 'approved' : 'declined';
     $items[ $key ]['updated'] = time();
     $items[ $key ]['decided_by'] = get_current_user_id();
+    $items[ $key ]['decided_via'] = $via;
     self::save( $items );
     return true;
   }

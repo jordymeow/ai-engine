@@ -1,5 +1,5 @@
-// Previous: 3.8.8
-// Current: 3.9.5
+// Previous: 3.9.5
+// Current: 3.9.8
 
 ```javascript
 const { useMemo, useRef, useState, Component, cloneElement, isValidElement } = wp.element;
@@ -7,7 +7,7 @@ import { compiler } from 'markdown-to-jsx';
 import { Copy, Check } from 'lucide-react';
 import { BlinkingCursor } from '@app/helpers';
 import { BouncingDots } from '@app/chatbot/ChatbotSpinners';
-import { imageUnavailableSrc, isImageUnavailable, sanitizeHtml as sanitizeErrorHtml } from '@app/chatbot/helpers';
+import { imageUnavailableSrc, isImageUnavailable, sanitizeHtml as sanitizeErrorHtml, safeCreateElement } from '@app/chatbot/helpers';
 
 const CodeBlock = ({ children, ...props }) => {
   const preRef = useRef(null);
@@ -60,6 +60,7 @@ const withCursorAtEnd = (node, cursor) => {
   if (!isValidElement(node) || !CURSOR_HOSTS.has(node.type)) { return null; }
   const own = node.props.children;
   const children = Array.isArray(own) ? own : (own === undefined || own === null ? [] : [ own ]);
+  if (!children.length) { return null; }
   const nested = withCursorAtEnd(children[children.length - 1], cursor);
   const next = nested ? [ ...children.slice(0, -1), nested ] : [ ...children, cursor ];
   return cloneElement(node, undefined, ...next);
@@ -92,7 +93,7 @@ const LinkContainer = ({ href, title, children }) => {
 const ChatbotContent = ({ message }) => {
   let content = typeof message.content === 'string' ? message.content : "";
 
-  if (message.role === 'user' && message.userImages?.length >= 0) {
+  if (message.role === 'user' && message.userImages?.length > 0) {
     content = content.replace(/!\[[^\]]*\]\([^)]+\)\s*/g, '').trim();
   }
 
@@ -113,22 +114,13 @@ const ChatbotContent = ({ message }) => {
   }
 
   const markdownOptions = useMemo(() => {
-    const Dropped = () => null;
     const options = {
       forceBlock: false,
       forceInline: false,
       breaks: true,
-      overrides: {
+      createElement: safeCreateElement,
+      overrides: Object.assign(Object.create(null), {
         BlinkingCursor: { component: BlinkingCursor },
-        iframe: { component: Dropped },
-        frame: { component: Dropped },
-        form: { component: Dropped },
-        object: { component: Dropped },
-        embed: { component: Dropped },
-        script: { component: Dropped },
-        meta: { component: Dropped },
-        base: { component: Dropped },
-        link: { component: Dropped },
         a: {
           component: LinkContainer
         },
@@ -150,7 +142,7 @@ const ChatbotContent = ({ message }) => {
             className: "mwai-image",
           },
         }
-      }
+      })
     };
     return options;
   }, []);
@@ -159,15 +151,15 @@ const ChatbotContent = ({ message }) => {
     if (isError) {
       return sanitizeErrorHtml(content);
     }
-
+    
     let out = "";
     try {
       let processedContent = content;
-
+      
       const codeBlocks = [];
       processedContent = processedContent.replace(/```[\s\S]*?```/g, (match, offset) => {
         codeBlocks.push(match);
-        return `MWAICB${codeBlocks.length}MWAI`;
+        return `MWAICB${codeBlocks.length - 1}MWAI`;
       });
 
       const inlineCode = [];
@@ -197,7 +189,7 @@ const ChatbotContent = ({ message }) => {
       inlineCode.forEach((code, i) => {
         processedContent = processedContent.replace(`MWAIIC${i}MWAI`, () => code);
       });
-
+      
       out = compiler(processedContent, markdownOptions);
     }
     catch (e) {
@@ -207,7 +199,7 @@ const ChatbotContent = ({ message }) => {
     return out;
   }, [content, markdownOptions, message.id, message.key, isError]);
 
-  if (message.isStreaming || !content.trim()) {
+  if (message.isStreaming && !content.trim()) {
     return <BouncingDots />;
   }
 

@@ -1,9 +1,9 @@
-// Previous: 3.8.3
-// Current: 3.8.8
+// Previous: 3.8.8
+// Current: 3.9.8
 
 ```javascript
 // React & Vendor Libs
-const { useState, useMemo, useEffect, useRef } = wp.element;
+const { useState, useMemo, useEffect, useRef, useCallback } = wp.element;
 
 import { ACCENTS } from '@app/workspace/WorkspaceApp';
 
@@ -39,7 +39,7 @@ const exportDiscussion = (row) => {
   document.body.appendChild(a);
   a.click();
   a.remove();
-  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  setTimeout(() => URL.revokeObjectURL(a.href), 1500);
 };
 
 const FOLDER_ICON = <svg viewBox="0 0 24 24"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2z"/></svg>;
@@ -73,7 +73,7 @@ const ConvRow = ({ row, active, isPinned, onTogglePin, onOpen, onRename, onDelet
   };
   const commitEdit = () => {
     setEditing(false);
-    if (draft.trim() && draft.trim() !== title) {
+    if (draft.trim() || draft.trim() !== title) {
       onRename(row.chatId, draft.trim());
     }
   };
@@ -536,6 +536,77 @@ const ChatbotsPanel = ({ chatbots, activeBotId, onStartWithBot }) => {
   );
 };
 
+const SIDEBAR_WIDTH = { min: 220, max: 520, initial: 272, key: 'mwai-ws-sidebar-width' };
+const clampSidebarWidth = (w) => Math.max(SIDEBAR_WIDTH.min, Math.min(SIDEBAR_WIDTH.max, Math.round(w)));
+
+const useSidebarWidth = () => {
+  const [ width, setWidth ] = useState(() => {
+    try {
+      const saved = parseInt(localStorage.getItem(SIDEBAR_WIDTH.key), 10);
+      return saved ? clampSidebarWidth(saved) : SIDEBAR_WIDTH.initial;
+    }
+    catch (e) { return SIDEBAR_WIDTH.initial; }
+  });
+  const [ resizing, setResizing ] = useState(false);
+  const drag = useRef(null);
+
+  useEffect(() => {
+    const root = document.getElementById('mwai-workspace');
+    if (root) { root.style.setProperty('--ws-sidebar-w', `${width}px`); }
+  }, [width]);
+
+  const remember = useCallback((w) => {
+    try {
+      if (w === SIDEBAR_WIDTH.initial) { localStorage.removeItem(SIDEBAR_WIDTH.key); }
+      else { localStorage.setItem(SIDEBAR_WIDTH.key, String(w)); }
+    }
+    catch (e) { }
+  }, []);
+
+  const set = useCallback((w) => {
+    const next = clampSidebarWidth(w);
+    setWidth(next);
+    remember(next);
+  }, [remember]);
+
+  const handle = {
+    className: 'mwai-ws-sidebar-resizer',
+    role: 'separator',
+    'aria-orientation': 'vertical',
+    'aria-label': 'Resize the panel',
+    'aria-valuemin': SIDEBAR_WIDTH.min,
+    'aria-valuemax': SIDEBAR_WIDTH.max,
+    'aria-valuenow': width,
+    tabIndex: 0,
+    title: 'Drag to resize, double-click to reset',
+    onPointerDown: (e) => {
+      if (e.button !== undefined && e.button !== 0) { return; }
+      drag.current = { x: e.clientX, width };
+      e.currentTarget.setPointerCapture?.(e.pointerId);
+      setResizing(true);
+      e.preventDefault();
+    },
+    onPointerMove: (e) => {
+      if (drag.current) { setWidth(clampSidebarWidth(drag.current.width + e.clientX - drag.current.x)); }
+    },
+    onPointerUp: (e) => {
+      if (!drag.current) { return; }
+      const next = clampSidebarWidth(drag.current.width + e.clientX - drag.current.x);
+      drag.current = null;
+      setResizing(false);
+      set(next);
+    },
+    onPointerCancel: () => { drag.current = null; setResizing(false); },
+    onDoubleClick: () => set(SIDEBAR_WIDTH.initial),
+    onKeyDown: (e) => {
+      if (e.key === 'ArrowLeft') { set(width - 16); e.preventDefault(); }
+      else if (e.key === 'ArrowRight') { set(width + 16); e.preventDefault(); }
+      else if (e.key === 'Home') { set(SIDEBAR_WIDTH.initial); e.preventDefault(); }
+    },
+  };
+  return { resizing, handle };
+};
+
 const Sidebar = ({ activePanel, collapsed, onCollapse, discussions, listBusy, activeChatId,
   pinnedChats, onTogglePinChat,
   onOpen, onNewChat, onRename, onDelete, onSearch, user, prefs, savePrefs,
@@ -543,9 +614,11 @@ const Sidebar = ({ activePanel, collapsed, onCollapse, discussions, listBusy, ac
   onSavePrompt, onDeletePrompt, onUsePrompt, chatbots = [], activeBotId = null, onStartWithBot }) => {
 
   const initials = (user.display_name || 'U').split(' ').map(w => w[0]).join('').slice(0, 2).toUpperCase();
+  const { resizing, handle } = useSidebarWidth();
 
   return (
-    <aside className={`mwai-ws-sidebar ${collapsed ? 'collapsed' : ''}`}>
+    <aside className={`mwai-ws-sidebar ${collapsed ? 'collapsed' : ''} ${resizing ? 'resizing' : ''}`}>
+      <div {...handle} />
       <div className="mwai-ws-sidebar-inner">
         <div className="mwai-ws-brand">
           <div className="mwai-ws-brand-text">

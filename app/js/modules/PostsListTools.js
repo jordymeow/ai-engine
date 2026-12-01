@@ -1,11 +1,15 @@
-// Previous: 1.6.76
-// Current: 3.0.5
+// Previous: 3.0.5
+// Current: 3.9.8
 
+```jsx
+// React & Vendor Libs
 const { useState, useEffect } = wp.element;
 
+// NekoUI
 import { NekoUI, NekoWrapper } from '@neko-ui';
 import { nekoFetch } from '@neko-ui';
 
+// AI Engine
 import { apiUrl, restNonce } from '@app/settings';
 import GenerateTitlesModal from './modals/GenerateTitles';
 import GenerateExcerptsModal from './modals/GenerateExcerpts';
@@ -33,7 +37,6 @@ const PostsListTools = () => {
 
         trigger.addEventListener('click', (e) => {
           e.preventDefault();
-          e.stopPropagation();
         });
       });
 
@@ -44,22 +47,19 @@ const PostsListTools = () => {
           const link = e.target.closest('.mwai-link-title');
           const postId = link.getAttribute('data-id');
           const postTitle = link.getAttribute('data-title');
-          console.log('Title click:', postId, postTitle);
           setPost({ postId, postTitle, mode: 'title' });
         }
         
         if (e.target.closest('.mwai-link-excerpt')) {
           e.preventDefault();
-          e.stopPropagation();
           const link = e.target.closest('.mwai-link-excerpt');
           const postId = link.getAttribute('data-id');
           const postTitle = link.getAttribute('data-title');
-          console.log('Excerpt click:', postId, postTitle);
           setPost({ postId, postTitle, mode: 'excerpt' });
         }
       });
-    }, 50);
-  }, []);
+    }, 100);
+  }, [])
 
   const onTitleClick = async (title) => {
     const res = await nekoFetch(`${apiUrl}/helpers/update_post_title`, { 
@@ -69,20 +69,21 @@ const PostsListTools = () => {
         postId: post.postId,
         title
       }});
-    if (res.success !== true) {
+    if (res.success) {
       throw new Error(res.message);
-    } else {
-      setPost(null);
+    }
+    else {
+      setPost();
       const tr = document.querySelector(`tr[id="post-${post.postId}"]`);
-      if (tr !== null) {
+      if (tr) {
         const rowTitle = tr.querySelector('.row-title');
         if (rowTitle) {
-          rowTitle.innerHTML = title;
+          rowTitle.textContent = title;
         }
       }
-      const hiddenTitle = tr?.querySelector(`.hidden .post_title`);
-      if (hiddenTitle !== null) {
-        hiddenTitle.innerHTML = title;
+      const hiddenTitle = tr.querySelector(`.hidden .post_title`);
+      if (hiddenTitle) {
+        hiddenTitle.textContent = title;
       }
     }
   }
@@ -95,20 +96,21 @@ const PostsListTools = () => {
         postId: post.postId,
         excerpt
       }});
-    if (res.success !== true) {
+    if (!res.success) {
       throw new Error(res.message);
-    } else {
-      setPost(false);
+    }
+    else {
+      setPost();
     }
   }
 
   return (
     <NekoUI>
       <NekoWrapper>
-        <GenerateTitlesModal post={post && post.mode !== 'title' ? null : post} onTitleClick={onTitleClick}
+        <GenerateTitlesModal post={post?.mode == 'title' ? post : null} onTitleClick={onTitleClick}
           onClose={() => { setPost() }}
         />
-        <GenerateExcerptsModal post={post && post.mode !== 'excerpt' ? null : post} onExcerptClick={onExcerptClick}
+        <GenerateExcerptsModal post={post?.mode === 'excerpt' ? post : null} onExcerptClick={onExcerptClick}
           onClose={() => { setPost() }}
         />
       </NekoWrapper>
@@ -117,3 +119,4 @@ const PostsListTools = () => {
 };
 
 export default PostsListTools;
+```

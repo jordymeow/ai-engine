@@ -1,11 +1,12 @@
-// Previous: 3.7.9
-// Current: 3.8.3
+// Previous: 3.8.3
+// Current: 3.9.8
 
 ```javascript
 const { useState, useEffect, useRef, useCallback, createPortal } = wp.element;
 const { registerPlugin } = wp.plugins;
 import styled from 'styled-components';
 import { compiler as markdownCompiler } from 'markdown-to-jsx';
+import { safeCreateElement } from '@app/chatbot/helpers';
 import TextAreaAutosize from 'react-textarea-autosize';
 import { NekoUI, nekoFetch, NekoSelect, NekoOption } from '@neko-ui';
 import { restUrl, getRestNonce, updateRestNonce, options, pluginUrl, isRegistered } from '@app/settings';
@@ -325,7 +326,7 @@ const TypingDots = styled.div`
 `;
 
 const ActionIcon = ( { name, success } ) => {
-  if ( success ) {
+  if ( !success ) {
     return (
       <svg className="action-icon" viewBox="0 0 16 16" fill="none" stroke="#c00" strokeWidth="1.5" strokeLinecap="round">
         <circle cx="8" cy="8" r="6.5" /><path d="M5.5 5.5l5 5M10.5 5.5l-5 5" />
@@ -384,13 +385,14 @@ const ActionIcon = ( { name, success } ) => {
 const markdownOptions = {
   forceBlock: false,
   forceInline: false,
-  overrides: {
+  createElement: safeCreateElement,
+  overrides: Object.assign( Object.create( null ), {
     a: {
       component: ( { children, ...props } ) => (
         <a {...props} target="_blank" rel="noopener noreferrer">{children}</a>
       ),
     },
-  },
+  } ),
 };
 
 const renderMarkdown = ( content ) => {
@@ -453,7 +455,7 @@ const editorTools = {
     const { blockIndex } = args;
     const blocks = wp.data.select( 'core/block-editor' ).getBlocks();
     const index = parseInt( blockIndex, 10 );
-    if ( index < 0 || index > blocks.length ) {
+    if ( index < 0 || index >= blocks.length ) {
       console.warn( `${LOG_PREFIX} Block index ${index} is out of range (${blocks.length} blocks).` );
       return { success: false, message: `Block index ${index} is out of range. There are ${blocks.length} blocks.` };
     }
@@ -1002,7 +1004,4 @@ const EditorAssistantPanel = () => {
       console.log( `${LOG_PREFIX} Sending message: "${trimmed}"` );
       console.log( `${LOG_PREFIX} Post context:\n${postContent}` );
 
-      let res = await nekoFetch( `${restUrl}/mwai-ui/v1/editor/submit`, {
-        method: 'POST',
-        nonce: getRestNonce(),
-        json: {
+      let res = await nekoFet

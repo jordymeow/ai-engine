@@ -58,11 +58,13 @@ class Meow_MWAI_Labs_MCP {
     'wp_delete_post_meta', 'wp_delete_plugin', 'wp_delete_theme', 'wp_plugin_delete_path',
     'wp_theme_delete_path', 'wc_delete_product', 'wc_delete_review', 'wp_update_option',
     'wp_activate_plugin', 'wp_deactivate_plugin', 'wp_install_plugin', 'wp_install_theme',
-    'wp_update_plugin', 'wp_update_theme', 'wp_switch_theme', 'wp_create_user', 'wp_update_user',
+    'wp_update_plugin', 'wp_update_all', 'wp_update_core', 'wp_update_theme', 'wp_switch_theme', 'wp_create_user', 'wp_update_user',
     'wp_plugin_alter_file', 'wp_theme_alter_file', 'wp_db_query', 'wc_bulk_update_stock',
   ];
 
   private $read_only_grant = false;
+  // Set per tools/call (see handle of 'tools/call'): the caller's job, or ''.
+  private $job_id = '';
   // Placeholder for OAuth integration. Currently unused and kept for
   // future implementation once the security model is revised.
   private $oauth = null;
@@ -594,6 +596,9 @@ class Meow_MWAI_Labs_MCP {
           $params = $data['params'] ?? [];
           $tool = $params['name'] ?? '';
           $arguments = $params['arguments'] ?? [];
+          // The job this call belongs to, when the caller runs one (several calls, maybe on
+          // several sites): recorded with each change, so the whole job can be undone at once.
+          $this->job_id = Meow_MWAI_Labs_MCP_Undo::job_id( $params['_meta']['jobId'] ?? ( $_SERVER['HTTP_MCP_JOB_ID'] ?? '' ) );
 
           if ( $this->logging ) {
             error_log( '[AI Engine MCP Direct] 🔧 tools/call - Tool: ' . $tool );
@@ -905,11 +910,31 @@ class Meow_MWAI_Labs_MCP {
     return $this->auth_method !== 'oauth' && $this->mcp_role !== 'admin';
   }
 
+  // What a Read-only grant may also call although it is admin-level: the state of the site
+  // itself (versions, health, what waits for an update). Decided by Jordy on 2026-11-28, for
+  // a fleet's dashboard. Never add a tool that returns people's data (users, conversations),
+  // options or source files: read-only means "look at the site", not "read everything".
+  private const READ_ONLY_HEALTH_TOOLS = [ 'wp_get_diagnostics', 'wp_list_updates', 'wp_list_themes', 'wp_list_plugins_detailed' ];
+
+  // One rule for the listing and for the call, so they cannot drift apart.
+  private function read_only_allows( string $tool, string $level ): bool {
+    return $level === 'read' || in_array( $tool, self::READ_ONLY_HEALTH_TOOLS, true );
+  }
+
   // A Read-only grant may only run tools labelled 'read'. mwai_vision is one, but its 'path'
   // reads any file PHP can read, which is more than "look at the site".
   private function read_only_refusal( string $tool, string $level, array $args ): ?string {
-    if ( $level !== 'read' ) {
+    // Still a refusal (a name this site does not list must never reach a callback from here),
+    // but said as what it is: "read-only" sent assistants asking the owner for access.
+    if ( !isset( $this->tool_access_levels[ $tool ] ) ) {
+      return "Unknown tool: {$tool}";
+    }
+    if ( !$this->read_only_allows( $tool, $level ) ) {
       return "This connection is read-only, so '{$tool}' is not available. Ask the site owner for full access if you need to make changes.";
+    }
+    // The debug log can hold anything a plugin printed (emails, queries, paths): not for a look-only grant.
+    if ( $tool === 'wp_get_diagnostics' && !in_array( $args['only'] ?? '', [ 'environment', 'cron', 'health' ], true ) ) {
+      return "This connection is read-only: call wp_get_diagnostics with 'only' set to environment, cron or health (the error log needs full access).";
     }
     if ( $tool === 'mwai_vision' && !empty( $args['path'] ) ) {
       return 'This connection is read-only and cannot analyze server files; pass an image URL instead.';
@@ -1201,6 +1226,7 @@ class Meow_MWAI_Labs_MCP {
           'type' => 'object',
           'properties' => [
             'limit' => [ 'type' => 'integer', 'description' => 'How many changes to list (default 10, max 50).' ],
+            'job' => [ 'type' => 'string', 'description' => 'Only the changes of this job (a job ID, when your calls carry one).' ],
           ],
           'required' => [],
         ],
@@ -1214,8 +1240,9 @@ class Meow_MWAI_Labs_MCP {
           'type' => 'object',
           'properties' => [
             'id' => [ 'type' => 'string', 'description' => 'The change ID (a number from mcp_list_changes), or "last".' ],
+            'job' => [ 'type' => 'string', 'description' => 'Instead of id: undo every change of this job, newest first. It says what could not be undone.' ],
           ],
-          'required' => [ 'id' ],
+          'required' => [],
         ],
         'annotations' => [ 'readOnlyHint' => false, 'destructiveHint' => false, 'openWorldHint' => false ],
         'accessLevel' => 'write',
@@ -1270,7 +1297,7 @@ class Meow_MWAI_Labs_MCP {
     // A tool without a level counts as 'admin', so an unlabelled write never slips through.
     if ( $this->read_only_grant ) {
       $filtered_tools = array_filter( $filtered_tools, function ( $tool ) {
-        return ( $tool['accessLevel'] ?? 'admin' ) === 'read';
+        return $this->read_only_allows( (string) ( $tool['name'] ?? '' ), $tool['accessLevel'] ?? 'admin' );
       } );
     }
 
@@ -1822,17 +1849,23 @@ class Meow_MWAI_Labs_MCP {
     return [
       'user_id' => get_current_user_id(),
       'client' => Meow_MWAI_Labs_MCP_Usage::client_of( [ 'client_name' => $this->auth_client_name, 'auth_method' => $this->auth_method ] ),
+      // One OAuth registration is one connection; the static token has a single one, "bearer".
+      'client_id' => (string) ( $this->auth_client_id ?? '' ),
+      'job_id' => $this->job_id,
     ];
   }
 
   // An editor (limited session) only sees and undoes their own changes; Undo checks capabilities too.
   private function list_changes( array $args ): array {
+    $job = Meow_MWAI_Labs_MCP_Undo::job_id( $args['job'] ?? '' );
     $rows = Meow_MWAI_Labs_MCP_Undo::changes( [
       'limit' => max( 1, min( 50, (int) ( $args['limit'] ?? 10 ) ) ),
       'user_id' => $this->limited_session ? get_current_user_id() : 0,
+      'job_id' => $job,
     ] );
     if ( !$rows ) {
-      return [ 'text' => 'No changes were made through MCP in the last ' . Meow_MWAI_Labs_MCP_Undo::KEEP_DAYS . ' days.' ];
+      return [ 'text' => $job !== '' ? "No change is recorded for the job {$job}."
+        : 'No changes were made through MCP in the last ' . Meow_MWAI_Labs_MCP_Undo::KEEP_DAYS . ' days.' ];
     }
     $states = [ 'undoable' => 'can be undone', 'changed' => 'edited again since, cannot be undone', 'undone' => 'already undone', 'none' => 'cannot be undone' ];
     $lines = [];
@@ -1849,6 +1882,9 @@ class Meow_MWAI_Labs_MCP {
       if ( $row['undoOf'] ) {
         $line .= ' (undo of #' . $row['undoOf'] . ')';
       }
+      if ( $row['jobId'] !== '' && $job === '' ) {
+        $line .= ' · job ' . $row['jobId'];
+      }
       if ( $row['status'] === 'none' && $row['note'] !== '' ) {
         $line .= ': ' . $row['note'];
       }
@@ -1858,6 +1894,24 @@ class Meow_MWAI_Labs_MCP {
   }
 
   private function undo_change( array $args ): array {
+    // Not empty(): "0" is a job ID like any other, and treating it as "no job" let a job named
+    // "0 " reach the list of every recent change (found in review, 2026-12-01).
+    if ( isset( $args['job'] ) && is_string( $args['job'] ) && trim( $args['job'] ) !== '' ) {
+      if ( isset( $args['id'] ) ) {
+        return [ 'error' => true, 'text' => 'Pass either "id" or "job", not both.' ];
+      }
+      // An editor (limited session) only undoes their own part of a job.
+      $result = Meow_MWAI_Labs_MCP_Undo::undo_job( (string) $args['job'], false, $this->change_context(), $this->limited_session ? get_current_user_id() : 0 );
+      $left = '';
+      foreach ( (array) ( $result['left'] ?? [] ) as $item ) {
+        $left .= "\nNot undone: #{$item['id']} {$item['tool']}" . ( $item['title'] !== '' ? " on \"{$item['title']}\"" : '' ) . " ({$item['reason']})";
+      }
+      $done = count( (array) ( $result['undone'] ?? [] ) );
+      if ( empty( $result['success'] ) ) {
+        return [ 'error' => true, 'text' => $result['message'] . ( $done ? " {$done} change(s) of the job were undone before that." : '' ) . $left ];
+      }
+      return [ 'text' => $result['message'] . $left, 'changeIds' => $result['changeIds'] ?? [] ];
+    }
     $id = $args['id'] ?? '';
     if ( is_string( $id ) && strtolower( trim( $id ) ) === 'last' ) {
       $id = 0;

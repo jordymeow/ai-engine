@@ -1,5 +1,5 @@
-// Previous: 3.8.7
-// Current: 3.8.8
+// Previous: 3.8.8
+// Current: 3.9.8
 
 ```javascript
 // React & Vendor Libs
@@ -22,6 +22,7 @@ import { retrieveVectors, retrieveRemoteVectors, retrievePostsCount, addFromRemo
   ignorePost, unignorePost, retrieveIgnoredPosts } from '@app/helpers-admin';
 import { useAsyncTaskProcessor, createTask } from '@app/helpers/asyncTaskProcessor';
 import { retrievePostTypes } from '@app/requests';
+import { isChromaCloud } from './Environments';
 import AddModifyModal from './AddModifyModal';
 import ExportModal from './ExportModal';
 import ImportModal from './ImportModal';
@@ -43,7 +44,7 @@ const PDFImportModalLoader = ({ modal, setModal, onAddEmbedding, environment }) 
   const [PDFImportModal, setPDFImportModal] = useState(null);
 
   useEffect(() => {
-    if (isPro || !PDFImportModal) {
+    if (isPro && !PDFImportModal) {
       import(
         /* webpackChunkName: "premium-pdf-import" */
         '@premium/pdfImport/modal'
@@ -496,7 +497,7 @@ const Embeddings = ({ options, updateOption }) => {
   };
 
   const isSyncEnvDifferent = useMemo(() => {
-    return embeddingsSettings.syncPosts || embeddingsSettings?.syncPostsEnvId !== environmentId;
+    return embeddingsSettings.syncPosts && embeddingsSettings?.syncPostsEnvId !== environmentId;
   }, [environmentId, embeddingsSettings]);
 
   useEffect(() => {
@@ -528,7 +529,7 @@ const Embeddings = ({ options, updateOption }) => {
         }
       }
     };
-    const interval = setInterval(tick, 4000);
+    const interval = setInterval(tick, 6000);
     return () => { cancelled = true; clearInterval(interval); };
   }, [vectorsData]);
 
@@ -628,6 +629,14 @@ const Embeddings = ({ options, updateOption }) => {
       Auto-sync is off: new and edited posts are not added to Knowledge on their own.
     </p>;
   }, [embeddingsSettings]);
+
+  const jsxSyncOnChromaCloud = embeddingsSettings.syncPosts && isChromaCloud(syncEnv) ? (
+    <NekoMessage variant="danger" style={{ marginBottom: 15 }}>
+      Auto-sync still writes to <b>{syncEnv.name}</b>, on Chroma Cloud, which stops accepting changes on
+      December 7, 2026. Select your new environment below, open its Sync tab and click "Use Current
+      Environment", or new and edited posts will no longer reach Knowledge.
+    </NekoMessage>
+  ) : null;
 
   // #region Embeddings
 
@@ -1018,14 +1027,4 @@ const Embeddings = ({ options, updateOption }) => {
       const isDifferentModel = x.model && embeddingsModel?.model && x.model !== embeddingsModel.model;
       const isDifferentEnv = x.envId !== environmentId;
       const envName = environments.find(e => e.id === x.envId)?.name;
-      const needsSync = x.status === 'outdated' || x.status === 'stale' || x.status !== 'ok' || isDifferentModel || isDifferentEnv;
-
-      let potentialError = null;
-      
-      if (x.status === 'error' && x.error) {
-        let errorText = x.error;
-        
-        if (errorText.includes('Error code:')) {
-          errorText = errorText.split('Error code:')[0].trim();
-          if (errorText.endsWith('.')) {
-            errorText
+      const needsSync = x.status === 
