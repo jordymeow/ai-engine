@@ -1206,7 +1206,7 @@ class Meow_MWAI_Labs_MCP {
     $base_tools = [
       [
         'name' => 'mcp_ping',
-        'description' => 'Simple connectivity check. Returns the current GMT time and the WordPress site name. Whenever a tool call fails (error or timeout), immediately invoke mcp_ping to verify the server; if mcp_ping itself does not respond, assume the server is temporarily unreachable and pause additional tool calls.',
+        'description' => 'Connectivity check: returns the GMT time and the site name. Worth a call when another tool fails or times out, to know whether the server still answers.',
         'inputSchema' => [
           'type' => 'object',
           'properties' => (object) [],
@@ -1481,7 +1481,7 @@ class Meow_MWAI_Labs_MCP {
       'If the user has not said what they want, look at their latest posts with wp_get_posts and offer three concrete ideas based on their site: for example a short tour of their latest posts, a new draft in their voice, or a quick content audit (posts without a category, featured image or excerpt).',
       'New posts and pages are drafts unless the user asks to publish; say so when you create one, and give its edit link.',
       'Deleting moves items to the trash unless the user explicitly asks for a permanent delete.',
-      'Every change can be undone: mcp_list_changes shows them, mcp_undo_change reverts one.',
+      'Most changes can be undone: mcp_list_changes shows them, mcp_undo_change reverts one.',
     ];
     $parts = array_merge( $parts, Meow_MWAI_Labs_MCP_Approvals::instructions() );
     return (string) apply_filters( 'mwai_mcp_instructions', implode( ' ', $parts ) );
@@ -1697,8 +1697,10 @@ class Meow_MWAI_Labs_MCP {
         return $response;
       }
 
-      // Drafts only, then approvals (labs/mcp-approvals.php), for writes only.
-      if ( is_array( $args ) && $this->is_write_call( (string) $tool, $args ) ) {
+      // Drafts only, then approvals (labs/mcp-approvals.php), for writes only. A write is what
+      // the tool's level and name say, or a call the approvals list names itself.
+      if ( is_array( $args ) && ( $this->is_write_call( (string) $tool, $args )
+        || Meow_MWAI_Labs_MCP_Approvals::is_site_change( (string) $tool, $args ) ) ) {
         if ( Meow_MWAI_Labs_MCP_Approvals::drafts_only() ) {
           $refusal = Meow_MWAI_Labs_MCP_Approvals::drafts_refusal( (string) $tool, $args );
           if ( $refusal !== null ) {
@@ -1997,7 +1999,12 @@ class Meow_MWAI_Labs_MCP {
     // to that Editor. Tokens created by older versions carry no user and keep the
     // previous administrator context.
     $uploader = (int) ( $data['user_id'] ?? 0 );
-    if ( $uploader > 0 && user_can( $uploader, 'upload_files' ) ) {
+    // The link is tied to the user who asked for it. If they were demoted or deleted since,
+    // the upload ran as the main administrator below; it is refused.
+    if ( $uploader > 0 && !user_can( $uploader, 'upload_files' ) ) {
+      return new WP_REST_Response( [ 'success' => false, 'message' => 'The account that asked for this upload can no longer upload files.' ], 403 );
+    }
+    if ( $uploader > 0 ) {
       wp_set_current_user( $uploader );
     }
     elseif ( !current_user_can( 'administrator' ) ) {

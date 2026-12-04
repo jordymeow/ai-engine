@@ -1364,7 +1364,11 @@ class Meow_MWAI_Modules_Workspace {
             continue;
           }
           $title = mb_substr( sanitize_text_field( $p['title'] ?? '' ), 0, 200 );
-          $content = mb_substr( sanitize_textarea_field( $p['content'] ?? '' ), 0, 20000 );
+          // Kept as written: a prompt is shown and sent as text, never as HTML, and the usual
+          // text cleaning removed anything between angle brackets ("Translate to <language>"
+          // came back as "Translate to ").
+          $content = is_string( $p['content'] ?? null ) ? $p['content'] : '';
+          $content = mb_substr( str_replace( "\0", '', wp_check_invalid_utf8( $content ) ), 0, 20000 );
           if ( $title === '' && $content === '' ) {
             continue;
           }

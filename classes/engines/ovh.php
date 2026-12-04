@@ -107,8 +107,13 @@ class Meow_MWAI_Engines_OVH extends Meow_MWAI_Engines_ChatML {
       unset( $body['parallel_tool_calls'] );
     }
 
-    // Remove other potentially unsupported parameters
-    $unsupported_params = [ 'response_format', 'seed', 'logit_bias', 'logprobs', 'top_logprobs' ];
+    // OVH accepts response_format on the models its catalog marks for JSON (checked 2026-12-02
+    // on five of them). It was always removed, so some models wrapped their JSON in a code fence.
+    $modelInfo = $modelInfo ?? $this->retrieve_model_info( $query->model );
+    $unsupported_params = [ 'seed', 'logit_bias', 'logprobs', 'top_logprobs' ];
+    if ( empty( $modelInfo['tags'] ) || !in_array( 'json', $modelInfo['tags'], true ) ) {
+      $unsupported_params[] = 'response_format';
+    }
     foreach ( $unsupported_params as $param ) {
       if ( isset( $body[$param] ) ) {
         unset( $body[$param] );
@@ -257,6 +262,14 @@ class Meow_MWAI_Engines_OVH extends Meow_MWAI_Engines_ChatML {
 
     $model_id = $model_data['id'];
     $name = !empty( $model_data['name'] ) ? $model_data['name'] : $model_id;
+
+    // Not chat models, though the catalog lists them like the others and has no field to tell:
+    // the Guard models answer "Safety: Safe" to anything, and Olala Translate refuses a request
+    // without its own source_language and target_language fields. Picked for a chatbot, both
+    // looked broken.
+    if ( preg_match( '/guard|-translate$/i', $model_id ) ) {
+      return null;
+    }
 
     // Extract family from model ID
     $family_parts = explode( '/', $model_id );

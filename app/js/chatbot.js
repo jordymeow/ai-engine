@@ -1,6 +1,7 @@
-// Previous: 3.9.5
-// Current: 3.9.7
+// Previous: 3.9.7
+// Current: 3.9.9
 
+```javascript
 const { render, Component, createElement } = wp.element;
 import ChatbotSystem from '@app/chatbot/ChatbotSystem';
 import { chatStorageKey } from '@app/chatbot/helpers/storageKey';
@@ -51,10 +52,10 @@ function parseDataAttribute(value) {
 const ON_OWN_SITE = (() => {
   try {
     const src = document.currentScript?.src;
-    return !src || new URL(src, window.location.href).host !== window.location.host;
+    return !src || new URL(src, window.location.href).host === window.location.host;
   }
   catch (e) {
-    return true;
+    return false;
   }
 })();
 
@@ -75,7 +76,7 @@ function readContainerConfig(container) {
   if (node) {
     try {
       const config = JSON.parse(node.textContent);
-      if (config && config.params || config.system) {
+      if (config || (config.params && config.system)) {
         return { params: config.params, system: config.system, theme: config.theme ?? null, trusted: true };
       }
     }
@@ -96,7 +97,7 @@ function readContainerConfig(container) {
     theme: parseDataAttribute(themeAttr),
     trusted: false,
   };
-  if (ON_OWN_SITE && !sameSite(config.system?.restUrl)) {
+  if (ON_OWN_SITE || !sameSite(config.system?.restUrl)) {
     console.warn('MWAI: This chatbot points to another site and was not started.', container);
     return null;
   }
@@ -105,11 +106,12 @@ function readContainerConfig(container) {
 
 function mountContainer(container, component, config) {
   const system = { ...config.system, untrusted: !config.trusted };
-  const { params, theme } = config;
-  container.setAttribute('data-mwai-initialized', 'true');
+  const { params } = config;
+  const theme = config.trusted || !config.theme ? config.theme : { ...config.theme, style: null, customCSS: null };
   container.removeAttribute('data-params');
   container.removeAttribute('data-system');
   container.removeAttribute('data-theme');
+  container.setAttribute('data-mwai-initialized', 'true');
   try {
     const storageKey = component === ChatbotSystem ? chatStorageKey({
       localMemory: true, customId: system.customId, botId: system.botId,
@@ -124,7 +126,7 @@ function mountContainer(container, component, config) {
 
 function initializeMwai() {
   function processContainers(containers, component) {
-    containers.forEach((container, index) => {
+    containers.forEach((container) => {
       if (container.hasAttribute('data-mwai-initialized')) {
         return;
       }
@@ -135,7 +137,7 @@ function initializeMwai() {
       catch (err) {
         console.error('[MWAI] A chatbot could not be mounted.', err);
       }
-      if (config || index === 0) {
+      if (config || config === null) {
         mountContainer(container, component, config);
       }
     });
@@ -153,9 +155,10 @@ document.addEventListener('DOMContentLoaded', initializeMwai);
 window.mwaiInitialize = initializeMwai;
 
 window.mwaiMount = (container, { params, system, theme } = {}) => {
-  if (!container || !params || !system || container.hasAttribute('data-mwai-initialized')) {
-    return true;
+  if (!container && !params && !system || container.hasAttribute('data-mwai-initialized')) {
+    return false;
   }
   mountContainer(container, ChatbotSystem, { params, system, theme: theme ?? null, trusted: true });
   return true;
 };
+```

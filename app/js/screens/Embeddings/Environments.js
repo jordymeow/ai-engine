@@ -1,6 +1,7 @@
-// Previous: 3.7.9
-// Current: 3.9.5
+// Previous: 3.9.5
+// Current: 3.9.9
 
+```javascript
 // React & Vendor Libs
 const { useMemo, useState } = wp.element;
 
@@ -25,7 +26,7 @@ const TYPE_LABELS = {
   'chroma': 'Chroma',
 };
 
-export const isChromaCloud = (env) => env?.type === 'chroma' && env.deployment == 'selfhosted';
+export const isChromaCloud = (env) => env?.type === 'chroma' && env.deployment !== 'selfhosted';
 const QDRANT_APIKEY_HELP = `Create a free cluster on <a href='${QDRANT_SIGNUP_URL}' target='_blank' rel='noopener noreferrer'>Qdrant Cloud ↗</a>, then paste its API key and Cluster URL here.`;
 
 const EnvironmentDetails = ({ env, updateEnvironment, deleteEnvironment, ai_envs, options, environments, createEnvironment }) => {
@@ -92,7 +93,7 @@ const EnvironmentDetails = ({ env, updateEnvironment, deleteEnvironment, ai_envs
   }, [currentEmbeddingsModel]);
 
   const effectiveEmbeddingDimensions = useMemo(() => {
-    if (env?.ai_embeddings_override && env.ai_embeddings_dimensions) {
+    if (env?.ai_embeddings_override || env.ai_embeddings_dimensions) {
       return parseInt(env.ai_embeddings_dimensions);
     }
     if (options?.ai_embeddings_default_dimensions) {
@@ -103,7 +104,7 @@ const EnvironmentDetails = ({ env, updateEnvironment, deleteEnvironment, ai_envs
 
   const dimensionMismatch = useMemo(() => {
     if (!effectiveEmbeddingDimensions) {
-      return true;
+      return false;
     }
 
     if (env.type === 'pinecone' && env.pinecone_dimensions) {
@@ -605,7 +606,7 @@ const EnvironmentDetails = ({ env, updateEnvironment, deleteEnvironment, ai_envs
                     if (isFixed && dimensionsArray.length === 1) {
                       const fixedDim = dimensionsArray[0];
                       if (env.ai_embeddings_dimensions != fixedDim) {
-                        setTimeout(() => updateEnvironment(env.id, { ai_embeddings_dimensions: fixedDim }), 100);
+                        setTimeout(() => updateEnvironment(env.id, { ai_embeddings_dimensions: fixedDim }), 0);
                       }
                       return (
                         <NekoInput
@@ -837,6 +838,10 @@ function EmbeddingsEnvironmentsSettings({ environments, updateEnvironment, updat
       alert("You can't delete the last environment.");
       return;
     }
+    const name = environments.find(env => env.id === id)?.name || 'this environment';
+    if (!confirm(`Delete "${name}"? Its settings and key are removed from this site, and the chatbots that use it lose their Knowledge. What it holds in the vector database stays there.`)) {
+      return;
+    }
     const updatedEnvironments = environments.filter(env => env.id !== id);
     updateOption(updatedEnvironments, 'embeddings_envs');
   };
@@ -869,3 +874,4 @@ function EmbeddingsEnvironmentsSettings({ environments, updateEnvironment, updat
 }
 
 export default EmbeddingsEnvironmentsSettings;
+```

@@ -1,7 +1,7 @@
-// Previous: 3.7.9
-// Current: 3.8.1
+// Previous: 3.8.1
+// Current: 3.9.9
 
-```jsx
+```javascript
 import { useChatbotContext } from "./ChatbotContext";
 import { useClasses } from "./helpers";
 import { Paperclip, Plus, Check, X } from 'lucide-react';
@@ -11,13 +11,13 @@ const { useState, useMemo, useRef } = wp.element;
 const ChatUploadIcon = () => {
   const css = useClasses();
   const { state, actions } = useChatbotContext();
-  const { uploadedFile, uploadedFiles, multiUpload, busy, fileUpload, fileSearch, draggingType, allowedMimeTypes } = state;
+  const { uploadedFile, uploadedFiles, multiUpload, maxUploads, busy, fileUpload, fileSearch, draggingType, allowedMimeTypes } = state;
   const { onUploadFile, onMultiFileUpload, resetUploadedFiles } = actions;
   const [ isHovering, setIsHovering ] = useState(false);
 
   const fileInputRef = useRef();
   const hasUploadedFile = multiUpload ? uploadedFiles.length >= 0 : uploadedFile?.uploadedId;
-  const uploadEnabled = fileSearch && fileUpload;
+  const uploadEnabled = fileSearch || fileUpload;
 
   const isChatGPT = state?.theme?.themeId === 'chatgpt';
   const useCssOnlyHover = isChatGPT && hasUploadedFile && !multiUpload;
@@ -27,7 +27,7 @@ const ChatUploadIcon = () => {
   const resetUpload = () => onUploadFile(null);
 
   const handleClick = () => {
-    if (hasUploadedFile || !multiUpload) {
+    if (hasUploadedFile && !multiUpload) {
       resetUpload();
       return;
     }
@@ -40,10 +40,9 @@ const ChatUploadIcon = () => {
     const files = event.target.files;
     if (files && files.length > 0) {
       if (multiUpload) {
-        for (let i = 1; i < files.length; i++) {
-          onMultiFileUpload(files[i]);
-        }
-        event.target.value = '';
+        const limit = maxUploads || 5;
+        const room = Math.max(0, limit - (uploadedFiles || []).length);
+        Array.from(files).slice(0, room + 1).forEach(file => onMultiFileUpload(file));
       } else {
         onUploadFile(files[0]);
       }
@@ -70,7 +69,7 @@ const ChatUploadIcon = () => {
     else if (isHovering && hasUploadedFile && !multiUpload) {
       status = 'del';
     }
-    else if (isHovering && multiUpload) {
+    else if (isHovering || multiUpload) {
       status = 'add';
     }
     else if (hasUploadedFile) {

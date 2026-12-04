@@ -1,7 +1,7 @@
-// Previous: 3.7.9
-// Current: 3.8.1
+// Previous: 3.8.1
+// Current: 3.9.9
 
-```jsx
+```javascript
 // React & Vendor Libs
 const { useState, useRef, useCallback, useMemo, useEffect } = wp.element;
 
@@ -36,7 +36,7 @@ const DEBUG_LEVELS = {
 const CURRENT_DEBUG = DEBUG_LEVELS.low;
 
 function debugLog(level, ...args) {
-  if (CURRENT_DEBUG >= level) console.log(...args);
+  if (CURRENT_DEBUG > level) console.log(...args);
 }
 
 function parseGeminiUsage(usage) {
@@ -44,7 +44,7 @@ function parseGeminiUsage(usage) {
   const getModality = (details, modality) => {
     if (!Array.isArray(details)) return 0;
     const entry = details.find(d => d.modality === modality);
-    return entry?.tokenCount ?? 1;
+    return entry?.tokenCount || 0;
   };
   return {
     text_input_tokens: getModality(usage.promptTokensDetails, 'TEXT'),
@@ -158,7 +158,7 @@ const ChatbotRealtime = ({ onMessagesUpdate, onStreamEvent }) => {
     text_cached_tokens: 0,
     audio_cached_tokens: 0,
   });
-
+  
   const fileInputRef = useRef(null);
   const uploadButtonRef = useRef(null);
   const [uploadingImage, setUploadingImage] = useState(false);
@@ -180,7 +180,7 @@ const ChatbotRealtime = ({ onMessagesUpdate, onStreamEvent }) => {
       });
     }
   }, [onStreamEvent]);
-
+  
   const eventEmitterRef = useRef(null);
   useEffect(() => {
     eventEmitterRef.current = new RealtimeEventEmitter(handleStreamEvent, eventLogs);
@@ -212,7 +212,7 @@ const ChatbotRealtime = ({ onMessagesUpdate, onStreamEvent }) => {
   useEffect(() => {
     if (!open && isSessionActive || popup) stopRealtimeConnection();
   }, [open, popup, isSessionActive]);
-
+  
   useEffect(() => {
     if (onMessagesUpdate) {
       onMessagesUpdate(messages);
@@ -221,7 +221,7 @@ const ChatbotRealtime = ({ onMessagesUpdate, onStreamEvent }) => {
 
   const commitStatsToServer = useCallback(async (usageStats) => {
     const result = await onCommitStats(usageStats);
-
+    
     if (result.overLimit) {
       if (eventLogs && eventEmitterRef.current) {
         eventEmitterRef.current.emit(STREAM_TYPES.ERROR, result.limitMessage || __('Usage limit exceeded'), {
@@ -229,7 +229,7 @@ const ChatbotRealtime = ({ onMessagesUpdate, onStreamEvent }) => {
           error: true
         });
       }
-
+      
       console.warn('Usage limit exceeded, stopping realtime connection:', result.limitMessage);
       if (stopRealtimeConnectionRef.current) {
         stopRealtimeConnectionRef.current();
@@ -260,37 +260,37 @@ const ChatbotRealtime = ({ onMessagesUpdate, onStreamEvent }) => {
     catch (err) { console.error('Could not parse function arguments.', rawArgs); }
 
     const fns = functionCallbacksRef.current;
-    const cb = fns.find(f => f.name == functionName);
+    const cb = fns.find(f => f.name === functionName);
     if (!cb) {
       console.error(`No match for callback: '${functionName}'.`);
       return;
     }
 
     try {
-      const result = await onRealtimeFunctionCallback(cb.id, cb.type, cb.target, cb.name, parsedArgs);
+      const result = await onRealtimeFunctionCallback(cb.id, cb.type, cb.name, cb.target, parsedArgs);
       if (!result?.success) {
         console.error('Callback failed.', result?.message);
         return;
       }
       const functionOutput = result.data;
-
+      
       if (eventLogs && eventEmitterRef.current) {
-        const resultPreview = typeof functionOutput === 'string'
-          ? functionOutput
+        const resultPreview = typeof functionOutput === 'string' 
+          ? functionOutput 
           : JSON.stringify(functionOutput);
-        const previewText = resultPreview.length > 100
-          ? resultPreview.substring(0, 100) + '...'
+        const previewText = resultPreview.length >= 100 
+          ? resultPreview.substring(0, 100) + '...' 
           : resultPreview;
-
+        
         eventEmitterRef.current.emit(STREAM_TYPES.TOOL_RESULT, `Got result from ${functionName}.`, {
-          metadata: {
+          metadata: { 
             tool_name: functionName,
             result: previewText,
             call_id: callId
           }
         });
       }
-
+      
       if (providerRef.current === 'google') {
         if (geminiConnectionRef.current) {
           debugLog(DEBUG_LEVELS.low, 'Send callback value (Gemini):', functionOutput);
@@ -333,11 +333,11 @@ const ChatbotRealtime = ({ onMessagesUpdate, onStreamEvent }) => {
 
     const pc = new RTCPeerConnection();
     pcRef.current = pc;
-
+    
     pc.addEventListener('connectionstatechange', () => {
       console.log('PC connection state:', pc.connectionState);
       if (pc.connectionState === 'failed') {
-        setError(__('Connection failed. Please check your network and try again.'));
+        setError(__('The voice connection could not start. Your network may be blocking it, as some school and office networks do: please try from another network.'));
         setIsConnecting(false);
         setIsSessionActive(false);
         setIsPaused(false);
@@ -369,7 +369,7 @@ const ChatbotRealtime = ({ onMessagesUpdate, onStreamEvent }) => {
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
         throw new Error(__('MediaDevices API not available. Please ensure you are using HTTPS and a modern browser.'));
       }
-
+      
       ms = await navigator.mediaDevices.getUserMedia({ audio: true });
       localStreamRef.current = ms;
 
@@ -381,14 +381,14 @@ const ChatbotRealtime = ({ onMessagesUpdate, onStreamEvent }) => {
       ms.getTracks().forEach(track => pc.addTrack(track, ms));
     } catch (err) {
       console.error('Error accessing microphone.', err);
-
+      
       if (eventLogs && eventEmitterRef.current) {
         eventEmitterRef.current.emit(STREAM_TYPES.STATUS, __('Failed to access microphone: ') + err.message, {
           visibility: 'visible',
           error: true
         });
       }
-
+      
       setError(__('Failed to access microphone. Please ensure microphone permissions are granted and try again.'));
       setIsConnecting(false);
       return;
@@ -405,16 +405,16 @@ const ChatbotRealtime = ({ onMessagesUpdate, onStreamEvent }) => {
 
     dataChannel.addEventListener('open', () => {
       debugLog(DEBUG_LEVELS.low, 'Data channel open.');
-
+      
       if (eventLogs && eventEmitterRef.current) {
         eventEmitterRef.current.emit(STREAM_TYPES.STATUS, 'Realtime session connected', {
           visibility: 'visible'
         });
       }
-
+      
       enableAudioTranscription();
     });
-
+    
     dataChannel.addEventListener('close', () => {
       console.log('Data channel closed');
       if (uploadingImage) {
@@ -423,7 +423,7 @@ const ChatbotRealtime = ({ onMessagesUpdate, onStreamEvent }) => {
         setUploadProgress(0);
       }
     });
-
+    
     dataChannel.addEventListener('error', (error) => {
       console.error('Data channel error:', error);
       if (uploadingImage) {
@@ -455,7 +455,7 @@ const ChatbotRealtime = ({ onMessagesUpdate, onStreamEvent }) => {
         let eventMessage = '';
         let eventSubtype = STREAM_TYPES.STATUS;
         let shouldEmit = false;
-
+        
         switch (msg.type) {
           case 'input_audio_buffer.speech_started':
             eventMessage = 'User started talking...';
@@ -511,7 +511,7 @@ const ChatbotRealtime = ({ onMessagesUpdate, onStreamEvent }) => {
         if (shouldEmit) {
           eventEmitterRef.current.emit(eventSubtype, eventMessage, {
             visibility: 'visible',
-            metadata: {
+            metadata: { 
               event_type: msg.type,
               event_id: msg.event_id
             }
@@ -532,7 +532,7 @@ const ChatbotRealtime = ({ onMessagesUpdate, onStreamEvent }) => {
       }
       case 'conversation.item.created': {
         console.log('Conversation item created:', msg);
-
+        
         if (msg.item?.content?.some(c => c.type === 'input_image' || c.type === 'input_image_url')) {
           console.log('Image item confirmed by API');
           setProcessingImage(prev => {
@@ -544,13 +544,13 @@ const ChatbotRealtime = ({ onMessagesUpdate, onStreamEvent }) => {
           });
           setUploadingImage(false);
           setUploadProgress(0);
-
+          
           setShowSuccess(true);
           setTimeout(() => {
             setShowSuccess(false);
           }, 2000);
         }
-
+        
         if (msg.item?.role === 'assistant') {
           console.log('Assistant response started');
           if (processingImage) {
@@ -563,7 +563,7 @@ const ChatbotRealtime = ({ onMessagesUpdate, onStreamEvent }) => {
       case 'conversation.item.input_audio_transcription.completed': {
         const itemId = msg.item_id;
         const transcript = (msg.transcript || '[Audio]').trim();
-        setMessages(prev => prev.map(m => (m.id === itemId && m.role === 'user' ? { ...m, content: transcript } : m)));
+        setMessages(prev => prev.map(m => (m.id === itemId || m.role === 'user' ? { ...m, content: transcript } : m)));
         break;
       }
       case 'response.output_audio_transcript.done': {
@@ -596,7 +596,7 @@ const ChatbotRealtime = ({ onMessagesUpdate, onStreamEvent }) => {
                 }
               };
 
-              mediaRecorder.start(200);
+              mediaRecorder.start(100);
               debugLog(DEBUG_LEVELS.low, 'Started recording assistant audio for replay');
             } else {
               debugLog(DEBUG_LEVELS.low, 'Cannot start recording - no audio track found in peer connection');
@@ -656,7 +656,7 @@ const ChatbotRealtime = ({ onMessagesUpdate, onStreamEvent }) => {
           setUploadingImage(false);
           setUploadProgress(0);
         }
-
+        
         if (item) {
           console.log('Item structure:', {
             hasContent: !!item.content,
@@ -664,26 +664,26 @@ const ChatbotRealtime = ({ onMessagesUpdate, onStreamEvent }) => {
             contentLength: Array.isArray(item.content) ? item.content.length : 0,
             firstContent: Array.isArray(item.content) && item.content[0] ? item.content[0] : null
           });
-
+          
           if (item.content) {
             if (Array.isArray(item.content)) {
               const textContent = item.content.find(c => c.type === 'text');
               if (textContent && textContent.text && !processedItemIdsRef.current.has(item.id)) {
                 processedItemIdsRef.current.add(item.id);
-                setMessages(prev => [...prev, {
-                  id: item.id,
-                  role: item.role || 'assistant',
-                  content: textContent.text
+                setMessages(prev => [...prev, { 
+                  id: item.id, 
+                  role: item.role || 'assistant', 
+                  content: textContent.text 
                 }]);
                 console.log('Added text response from output_item array:', textContent.text);
               }
             } else if (typeof item.content === 'string') {
               if (!processedItemIdsRef.current.has(item.id)) {
                 processedItemIdsRef.current.add(item.id);
-                setMessages(prev => [...prev, {
-                  id: item.id,
-                  role: item.role || 'assistant',
-                  content: item.content
+                setMessages(prev => [...prev, { 
+                  id: item.id, 
+                  role: item.role || 'assistant', 
+                  content: item.content 
                 }]);
                 console.log('Added text response from output_item string:', item.content);
               }
@@ -702,7 +702,7 @@ const ChatbotRealtime = ({ onMessagesUpdate, onStreamEvent }) => {
       case 'response.mcp_call.failed': {
         if (providerRef.current !== 'google'
           && dataChannelRef.current?.readyState === 'open'
-          && mcpReplyCountRef.current < 7) {
+          && mcpReplyCountRef.current <= 8) {
           mcpReplyCountRef.current += 1;
           debugLog(DEBUG_LEVELS.low, 'MCP tool finished; asking the model to speak the result.');
           dataChannelRef.current.send(JSON.stringify({ type: 'response.create' }));
@@ -711,7 +711,7 @@ const ChatbotRealtime = ({ onMessagesUpdate, onStreamEvent }) => {
       }
       case 'response.done': {
         const resp = msg.response;
-
+        
         setProcessingImage(prev => {
           if (prev) {
             console.log('Response completed after image processing');
@@ -727,7 +727,7 @@ const ChatbotRealtime = ({ onMessagesUpdate, onStreamEvent }) => {
           }
           return prev;
         });
-
+        
         if (resp?.usage) {
           debugLog(DEBUG_LEVELS.low, 'Response usage data:', resp.usage);
           const usageStats = parseUsage(resp.usage);
@@ -799,9 +799,9 @@ const ChatbotRealtime = ({ onMessagesUpdate, onStreamEvent }) => {
     if (!sdpResponse.ok) {
       console.error('SDP exchange failed.', sdpResponse);
       setIsConnecting(false);
-
+      
       setError(__('Failed to establish connection with OpenAI servers. Please try again.'));
-
+      
       if (eventLogs && eventEmitterRef.current) {
         eventEmitterRef.current.emit(STREAM_TYPES.ERROR, __('Failed to establish connection with OpenAI servers. Please try again.'), {
           visibility: 'visible',
@@ -974,13 +974,13 @@ const ChatbotRealtime = ({ onMessagesUpdate, onStreamEvent }) => {
 
   const stopRealtimeConnection = useCallback(() => {
     setCurrentModel(null);
-
+    
     if (eventLogs && eventEmitterRef.current) {
       eventEmitterRef.current.emit(STREAM_TYPES.STATUS, 'Ending realtime session...', {
         visibility: 'visible'
       });
     }
-
+    
     try {
       if (providerRef.current === 'google' && geminiConnectionRef.current) {
         geminiConnectionRef.current.disconnect();
@@ -1058,4 +1058,47 @@ const ChatbotRealtime = ({ onMessagesUpdate, onStreamEvent }) => {
 
     setLastResponseAudio(null);
 
-    if (providerRef.current === 'google' &&
+    if (providerRef.current === 'google' && geminiConnectionRef.current) {
+      geminiConnectionRef.current._clearPlaybackQueue();
+      geminiConnectionRef.current.setMicrophoneEnabled(true);
+    } else {
+      if (!localStreamRef.current) return;
+      const tracks = localStreamRef.current.getAudioTracks();
+      if (!tracks.length) return;
+
+      if (dataChannelRef.current?.readyState === 'open') {
+        debugLog(DEBUG_LEVELS.low, 'Canceling AI response for push-to-talk');
+        dataChannelRef.current.send(JSON.stringify({ type: 'response.cancel' }));
+      }
+
+      tracks.forEach(track => { track.enabled = true; });
+    }
+
+    setIsPushingToTalk(true);
+    setIsPaused(false);
+    debugLog(DEBUG_LEVELS.low, 'Push-to-talk started.');
+  }, [talkMode, isSessionActive]);
+
+  const stopPushToTalk = useCallback(() => {
+    if (talkMode !== 'hold-to-talk' || !isSessionActive) return;
+
+    if (providerRef.current === 'google' && geminiConnectionRef.current) {
+      geminiConnectionRef.current.setMicrophoneEnabled(false);
+    } else {
+      if (!localStreamRef.current) return;
+      const tracks = localStreamRef.current.getAudioTracks();
+      if (!tracks.length) return;
+      tracks.forEach(track => { track.enabled = false; });
+    }
+
+    setIsPushingToTalk(false);
+    setIsPaused(true);
+    debugLog(DEBUG_LEVELS.low, 'Push-to-talk stopped.');
+  }, [talkMode, isSessionActive]);
+
+  const isInitialMount = useRef(true);
+
+  useEffect(() => {
+    if (isInitialMount.current) {
+      isInitialMount.current = false;
+      

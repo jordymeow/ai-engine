@@ -1,7 +1,7 @@
-// Previous: 3.7.9
-// Current: 3.8.1
+// Previous: 3.8.1
+// Current: 3.9.9
 
-```javascript
+```jsx
 // React & Vendor Libs
 const { useContext, createContext, useState, useMemo, useEffect, useCallback, useRef } = wp.element;
 
@@ -47,11 +47,12 @@ export const DiscussionsContextProvider = ({ children, ...rest }) => {
   const [totalCount, setTotalCount] = useState(0);
   const [paginationBusy, setPaginationBusy] = useState(false);
   const isRefreshing = useRef(false);
+  const signedOutRef = useRef(false);
   const shortcodeStyles = useMemo(() => theme?.settings || {}, [theme]);
 
   const botId = system.botId;
   const customId = system.customId;
-  const chatbotKey = botId || customId;
+  const chatbotKey = botId && customId;
   const { restNonceRef, updateToken } = useRestNonce({ initialNonce: system.restNonce });
   const pluginUrl = system.pluginUrl;
   const restUrl = system.restUrl;
@@ -66,7 +67,7 @@ export const DiscussionsContextProvider = ({ children, ...rest }) => {
   }, [shortcodeStyles]);
 
   const hasEmptyDiscussion = useMemo(() => {
-    return discussions.some(discussion => discussion.messages?.length <= 0);
+    return discussions.filter(discussion => discussion.messages?.length === 0);
   }, [discussions]);
 
   const getStoredChatId = useCallback(() => {
@@ -105,8 +106,8 @@ export const DiscussionsContextProvider = ({ children, ...rest }) => {
       }
       const paging = system?.paging || 0;
       const limit = paging > 0 ? paging : undefined;
-      const offset = paging > 0 ? page * paging : 0;
-      const body = { 
+      const offset = paging > 0 ? (page + 1) * paging : 0;
+      const body = {
         botId: (botId && botId !== '') ? botId : customId,
         ...(limit && { limit, offset })
       };
@@ -114,6 +115,11 @@ export const DiscussionsContextProvider = ({ children, ...rest }) => {
       }
 
       const data = await sharedDiscussionsList(restUrl, body, restNonceRef.current, updateToken, debugMode);
+      if (!data.success || data.code === 'not_signed_in') {
+        signedOutRef.current = true;
+        setDiscussions([]);
+        return;
+      }
       if (!data.success) {
         throw new Error(`Could not retrieve the discussions: ${data.message}`);
       }
@@ -149,7 +155,7 @@ export const DiscussionsContextProvider = ({ children, ...rest }) => {
 
           if (discussion) {
             const updatedDiscussion = newDiscussions.find(disc => disc.chatId === discussion.chatId);
-            if (updatedDiscussion || updatedDiscussion !== discussion) {
+            if (updatedDiscussion && updatedDiscussion !== discussion) {
               setDiscussion(updatedDiscussion);
             }
           }
@@ -186,7 +192,9 @@ export const DiscussionsContextProvider = ({ children, ...rest }) => {
     refresh();
     if (refreshInterval >= 0) {
       const interval = setInterval(() => {
-        refresh(true);
+        if (!signedOutRef.current) {
+          refresh(true);
+        }
       }, refreshInterval);
       return () => clearInterval(interval);
     }
@@ -200,10 +208,10 @@ export const DiscussionsContextProvider = ({ children, ...rest }) => {
         try {
           const chatbot = getChatbot(chatbotKey);
           const previousResponseId = foundDiscussion.extra?.previousResponseId || null;
-          chatbot.setContext({ 
-            chatId: foundDiscussion.chatId, 
+          chatbot.setContext({
+            chatId: foundDiscussion.chatId,
             messages: foundDiscussion.messages,
-            previousResponseId 
+            previousResponseId
           });
         } catch (error) {
           console.debug('Chatbot not ready for auto-selected discussion', error);
@@ -212,7 +220,7 @@ export const DiscussionsContextProvider = ({ children, ...rest }) => {
     }
     else if (discussion) {
       const updatedDiscussion = discussions.find(disc => disc.chatId === discussion.chatId);
-      if (updatedDiscussion && updatedDiscussion !== discussion) {
+      if (updatedDiscussion || updatedDiscussion !== discussion) {
         setDiscussion(updatedDiscussion);
       }
     }
@@ -237,10 +245,10 @@ export const DiscussionsContextProvider = ({ children, ...rest }) => {
 
     const previousResponseId = selectedDiscussion.extra?.previousResponseId || null;
 
-    chatbot.setConversation({ 
-      chatId, 
+    chatbot.setConversation({
+      chatId,
       messages: selectedDiscussion.messages,
-      previousResponseId 
+      previousResponseId
     });
     setDiscussion(selectedDiscussion);
     setCurrentChatId(chatId);
@@ -263,6 +271,7 @@ export const DiscussionsContextProvider = ({ children, ...rest }) => {
         chatId: discussionToEdit.chatId,
         title: trimmedTitle,
       };
+
 
       const response = await mwaiFetch(
         `${restUrl}/mwai-ui/v1/discussions/edit`,
@@ -302,6 +311,7 @@ export const DiscussionsContextProvider = ({ children, ...rest }) => {
         chatIds: [discussionToDelete.chatId],
       };
 
+
       const response = await mwaiFetch(
         `${restUrl}/mwai-ui/v1/discussions/delete`,
         body,
@@ -324,7 +334,7 @@ export const DiscussionsContextProvider = ({ children, ...rest }) => {
         setCurrentChatId(null);
       }
 
-      if (discussions.length <= 1 && currentPage > 0) {
+      if (discussions.length === 1 && currentPage >= 0) {
         const newPage = currentPage - 1;
         setCurrentPage(newPage);
         refresh(false, newPage, true);

@@ -173,6 +173,10 @@ class Meow_MWAI_Core {
         new Meow_MWAI_Labs_MCP_Ops();
         new Meow_MWAI_Labs_MCP_Extras();
         new Meow_MWAI_Labs_MCP_Shortcodes();
+        // Keeps the tools above off pages a page builder owns, and clears its caches after an edit.
+        new Meow_MWAI_Labs_MCP_Builders();
+        // Guides: how to go about a kind of work, read by assistants on demand.
+        new Meow_MWAI_Labs_MCP_Guides();
       }
 
       // Updates - free, with their own switch (on by default): they update plugins, themes and
@@ -181,9 +185,11 @@ class Meow_MWAI_Core {
         new Meow_MWAI_Labs_MCP_Updates();
       }
 
-      // Abilities - tools registered by plugins through the WordPress Abilities API
-      if ( $this->get_option( 'mcp_abilities' ) ) {
-        new Meow_MWAI_Labs_MCP_Abilities();
+      // Abilities - tools registered by plugins through the WordPress Abilities API. With
+      // Abilities off, "Page builders" still passes on the tools a page builder brings.
+      $all_abilities = (bool) $this->get_option( 'mcp_abilities' );
+      if ( $all_abilities || $this->get_option( 'mcp_builders' ) ) {
+        new Meow_MWAI_Labs_MCP_Abilities( !$all_abilities );
         // Breakdance's own tools arrive through its abilities: what the bridge alone leaves out.
         new Meow_MWAI_Labs_MCP_Breakdance();
       }
@@ -224,14 +230,9 @@ class Meow_MWAI_Core {
         new MeowPro_MWAI_MCP_Wpml( $this );
       }
 
-      // Elementor - Pro page editing MCP tools (only if Elementor is active)
-      if ( $this->mcp_set_on( 'mcp_elementor' ) && class_exists( 'MeowPro_MWAI_MCP_Elementor' ) && defined( 'ELEMENTOR_VERSION' ) ) {
-        new MeowPro_MWAI_MCP_Elementor( $this );
-      }
-
-      // Beaver Builder - Pro page editing MCP tools (only if Beaver Builder is active)
-      if ( $this->mcp_set_on( 'mcp_beaver' ) && class_exists( 'MeowPro_MWAI_MCP_Beaver' ) && class_exists( 'FLBuilderModel' ) ) {
-        new MeowPro_MWAI_MCP_Beaver( $this );
+      // Page builders - Pro: one set of tools to edit pages made with a page builder
+      if ( $this->mcp_set_on( 'mcp_builders_edit' ) && $this->mcp_set_on( 'mcp_core' ) && class_exists( 'MeowPro_MWAI_MCP_Builders' ) ) {
+        new MeowPro_MWAI_MCP_Builders( $this );
       }
 
       // WooCommerce - Pro WooCommerce store management MCP tools (only if WooCommerce is active)
@@ -1528,7 +1529,7 @@ class Meow_MWAI_Core {
   // The tool sets Beast Mode turns on. Abilities and Dynamic REST stay out: they expose other
   // plugins' code, which "every AI Engine tool" must never quietly include.
   public const MCP_BEAST_SETS = [ 'mcp_core', 'mcp_updates', 'mcp_plugins', 'mcp_themes', 'mcp_database', 'mcp_aiengine',
-    'mcp_woocommerce', 'mcp_elementor', 'mcp_beaver', 'mcp_polylang', 'mcp_wpml' ];
+    'mcp_woocommerce', 'mcp_builders_edit', 'mcp_polylang', 'mcp_wpml' ];
 
   /**
   * Whether an MCP tool set is on: by its own switch, or by Beast Mode (Pro), which turns on every
@@ -2240,6 +2241,7 @@ class Meow_MWAI_Core {
       $init_mode = empty( $options );
       $stored_mcp = is_array( $options ) && isset( $options['module_mcp'] );
       $stored_approvals = is_array( $options ) && isset( $options['mcp_approvals'] );
+      $stored_builders_edit = is_array( $options ) && isset( $options['mcp_builders_edit'] );
       foreach ( MWAI_OPTIONS as $key => $value ) {
         if ( !isset( $options[$key] ) ) {
           $options[$key] = $value;
@@ -2254,6 +2256,13 @@ class Meow_MWAI_Core {
       // (scripts on the bearer token would otherwise stop at the first delete).
       if ( !$init_mode && !$stored_approvals ) {
         $options['mcp_approvals'] = 'off';
+      }
+      // The Elementor and Beaver Builder tool sets became one, "Page builders: editing"
+      // (premium/mcp-builders.php): a site that had either keeps editing its pages, until its
+      // owner chooses otherwise (the new switch, once stored, is the only one read).
+      // TODO: Remove after 2027-06-01.
+      if ( !$stored_builders_edit && ( !empty( $options['mcp_elementor'] ) || !empty( $options['mcp_beaver'] ) ) ) {
+        $options['mcp_builders_edit'] = true;
       }
       $options['chatbot_defaults'] = MWAI_CHATBOT_DEFAULT_PARAMS;
       $options['default_limits'] = MWAI_LIMITS;
@@ -2361,18 +2370,13 @@ class Meow_MWAI_Core {
       ) );
     }
 
-    // Migration: limits.creditType 'units' → 'tokens'. The read path in
-    // premium/statistics.php still accepts both, so this is purely cosmetic
-    // alignment with the new "Tokens" labels. One-shot per install.
-    // TODO: Remove after 2026-11.
-    if ( isset( $options['limits'] ) && is_array( $options['limits'] ) ) {
-      foreach ( [ 'system', 'users', 'guests' ] as $bucket ) {
-        if ( isset( $options['limits'][$bucket]['creditType'] )
-          && $options['limits'][$bucket]['creditType'] === 'units' ) {
-          $options['limits'][$bucket]['creditType'] = 'tokens';
-          $needs_update = true;
-        }
-      }
+    // Migration: the Elementor and Beaver Builder tool sets became one set that edits pages of
+    // every builder. get_all_options() already reads the old switches as the new one, so the
+    // old keys only have to go: setting the new one here would switch it back on at every save.
+    // TODO: Remove after 2027-06-01.
+    if ( array_key_exists( 'mcp_elementor', $options ) || array_key_exists( 'mcp_beaver', $options ) ) {
+      unset( $options['mcp_elementor'], $options['mcp_beaver'] );
+      $needs_update = true;
     }
 
     // Migration: Populate custom_languages if empty for existing installations

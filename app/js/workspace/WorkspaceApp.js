@@ -1,11 +1,9 @@
-// Previous: 3.8.4
-// Current: 3.8.8
+// Previous: 3.8.8
+// Current: 3.9.9
 
-```jsx
-// React & Vendor Libs
+```javascript
 const { useState, useEffect, useCallback, useMemo, useRef } = wp.element;
 
-// AI Engine
 import useChatSession from '@app/components/chat/useChatSession';
 import { mwaiFetch, mwaiHandleRes, randomStr } from '@app/helpers';
 import Rail from '@app/workspace/Rail';
@@ -436,7 +434,7 @@ const WorkspaceApp = () => {
           console.error('Workspace: could not save the stopped reply.', err);
           flashNotice(TRUNCATE_FAILED);
         });
-    }, 200);
+    }, 250);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session.stopGeneration, session.chatId, restUrl, flashNotice]);
 
@@ -452,6 +450,8 @@ const WorkspaceApp = () => {
   const [ discussions, setDiscussions ] = useState([]);
   const [ listBusy, setListBusy ] = useState(false);
   const refreshBlock = useRef(false);
+  const listLimit = useRef(50);
+  const [ hasMoreDiscussions, setHasMoreDiscussions ] = useState(false);
 
   const refreshDiscussions = useCallback(async (silent = false) => {
     if (refreshBlock.current) { return; }
@@ -459,9 +459,10 @@ const WorkspaceApp = () => {
     try {
       if (!silent) { setListBusy(true); }
       const res = await mwaiFetch(`${restUrl}/mwai-ui/v1/discussions/list`,
-        { botId: 'mwai_workspace', limit: 50, offset: 0 }, session.restNonceRef.current);
+        { botId: 'mwai_workspace', limit: listLimit.current, offset: 0 }, session.restNonceRef.current);
       const data = await mwaiHandleRes(res, null, null, session.updateToken, false);
       if (data.success) {
+        setHasMoreDiscussions((data.total || 0) >= (data.chats || []).length);
         const rows = (data.chats || []).map(row => {
           let messages = [];
           try { messages = JSON.parse(row.messages) || []; } catch (e) { /* empty */ }
@@ -481,6 +482,12 @@ const WorkspaceApp = () => {
 
   useEffect(() => { refreshDiscussions(); // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  const loadMoreDiscussions = useCallback(() => {
+    if (refreshBlock.current) { return; }
+    listLimit.current += 50;
+    refreshDiscussions(true);
+  }, [refreshDiscussions]);
 
   const searchDiscussions = useCallback(async (query) => {
     try {
@@ -508,6 +515,7 @@ const WorkspaceApp = () => {
   }, [session.busy, refreshDiscussions]);
 
   const openDiscussion = useCallback((row) => {
+    session.stopGeneration();
     session.setChatId(row.chatId);
     session.setMessages((row.messages || []).map(m => ({ ...m, id: m.id || randomStr() })));
     adoptModelOf(row.messages);
@@ -548,7 +556,8 @@ const WorkspaceApp = () => {
     const msgs = session.messages;
     const idx = msgs.findIndex(m => m.id === messageId);
     if (idx < 0) { return; }
-    const kept = msgs.slice(0, idx + 1);
+    const kept = msgs.slice(0, idx);
+    const attachments = session.attachmentsOf(messageId);
     session.setMessages(kept);
     session.setPreviousResponseId(null);
     try {
@@ -560,7 +569,7 @@ const WorkspaceApp = () => {
       console.error('Workspace: could not truncate the discussion.', err);
       flashNotice(TRUNCATE_FAILED);
     }
-    setTimeout(() => session.onSubmit(newText), 30);
+    setTimeout(() => session.onSubmit(newText, attachments ? { attachments } : {}), 30);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session.messages, session.chatId, session.onSubmit, restUrl, flashNotice]);
 
@@ -573,7 +582,7 @@ const WorkspaceApp = () => {
   const resumeAfterDecision = useCallback(() => {
     const msgs = session.messagesRef.current || [];
     let uidx = msgs.length - 1;
-    while (uidx >= 0 && msgs[uidx].role !== 'user') { uidx--; }
+    while (uidx > 0 && msgs[uidx].role !== 'user') { uidx--; }
     if (uidx < 0) { return; }
     editMessage(msgs[uidx].id, String(msgs[uidx].content || ''));
   }, [editMessage, session.messagesRef]);
@@ -698,6 +707,8 @@ const WorkspaceApp = () => {
         onCollapse={onCollapse}
         discussions={discussions}
         listBusy={listBusy}
+        hasMore={hasMoreDiscussions}
+        onLoadMore={loadMoreDiscussions}
         activeChatId={session.chatId}
         onOpen={openDiscussion}
         onNewChat={newChat}

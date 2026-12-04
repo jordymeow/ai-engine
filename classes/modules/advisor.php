@@ -49,7 +49,9 @@ Instead of focusing on individual plugins, provide more general and holistic rec
   public function init() {
     // Handle manual refresh request
     if ( isset( $_SERVER['REQUEST_METHOD'] ) && $_SERVER['REQUEST_METHOD'] === 'POST' && isset( $_POST['refresh_advisor_nonce'] ) ) {
-      if ( wp_verify_nonce( $_POST['refresh_advisor_nonce'], 'refresh_advisor_action' ) ) {
+      // The nonce alone was checked: it is printed in the widget, which any user who could open
+      // the dashboard got, so a Subscriber could run an AI query on the owner's account.
+      if ( current_user_can( 'manage_options' ) && wp_verify_nonce( $_POST['refresh_advisor_nonce'], 'refresh_advisor_action' ) ) {
         $this->run_advisor();
         wp_safe_redirect( remove_query_arg( 'refresh_advisor' ) );
         exit;
@@ -190,6 +192,10 @@ Instead of focusing on individual plugins, provide more general and holistic rec
   }
 
   public function add_dashboard_widget() {
+    // Recommendations about the site's plugins are for its administrators.
+    if ( !current_user_can( 'manage_options' ) ) {
+      return;
+    }
     wp_add_dashboard_widget(
       'mwai_advisor_widget',
       'AI Engine Advisor',

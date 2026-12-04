@@ -4,7 +4,17 @@ class Meow_MWAI_Engines_Google extends Meow_MWAI_Engines_Core {
   // Per 1M text tokens, standard paid tier, prompts up to 200k tokens, from
   // https://ai.google.dev/gemini-api/docs/pricing (2026-09-29). The 3.6 to 3.8 Flash rates are
   // promotional until 2026-12-31 and double on 2027-01-01: update them then.
+  // Standard paid tier, USD per million tokens, read on Google's pricing page on 2026-12-02.
+  // Google's model list carries no price, so a model missing here shows no cost at all.
   public const TEXT_PRICES = [
+    'gemini-4-carbon' => [ 'in' => 4.00, 'out' => 20.00 ],
+    'gemini-4-argon' => [ 'in' => 4.00, 'out' => 20.00 ],
+    'gemini-4-neon' => [ 'in' => 3.00, 'out' => 15.00 ],
+    'gemini-4-hydrogen' => [ 'in' => 1.50, 'out' => 7.50 ],
+    'gemini-omni-1.2-flash' => [ 'in' => 1.50, 'out' => 9.00 ],
+    'gemini-omni-1.1-flash' => [ 'in' => 1.50, 'out' => 9.00 ],
+    'gemini-3.5-transcribe' => [ 'in' => 2.00, 'out' => 12.00 ],
+    'gemini-3-flash-preview' => [ 'in' => 0.50, 'out' => 3.00 ],
     'gemini-3.8-flash' => [ 'in' => 0.75, 'out' => 3.75 ],
     'gemini-3.7-flash' => [ 'in' => 0.75, 'out' => 3.75 ],
     'gemini-3.6-flash' => [ 'in' => 0.75, 'out' => 3.75 ],
@@ -1430,6 +1440,12 @@ class Meow_MWAI_Engines_Google extends Meow_MWAI_Engines_Core {
         $model['unit'] = 1 / 1000000;
         $priceIn = self::TEXT_PRICES[ $model_id ]['in'];
         $priceOut = self::TEXT_PRICES[ $model_id ]['out'];
+        // Google announced these two at twice the price from January 1, 2027 (pricing page,
+        // read 2026-12-02). TODO: Remove after 2027-07-01, with the new prices in the table.
+        if ( in_array( $model_id, [ 'gemini-3.8-flash', 'gemini-3.6-flash' ], true ) && time() >= strtotime( '2027-01-01 00:00:00 UTC' ) ) {
+          $priceIn = 1.50;
+          $priceOut = 7.50;
+        }
       }
       // Set price if either input or output has a cost (image models often have $0 input)
       if ( $priceIn > 0 || $priceOut > 0 ) {

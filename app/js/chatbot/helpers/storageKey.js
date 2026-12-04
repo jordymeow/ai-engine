@@ -1,5 +1,5 @@
-// Previous: 3.8.8
-// Current: 3.9.7
+// Previous: 3.9.7
+// Current: 3.9.9
 
 // Preview conversations must never read or overwrite a visitor conversation.
 // Keep the existing public key format so saved frontend chats continue to load.
@@ -28,19 +28,37 @@ export const guestChatStorageKey = ({ customId, botId, userId, isAdminPreview })
 // A signed-in user with no entry of their own takes over the guest entry once (their
 // conversation from before the update, or the one they started before signing in). It is
 // MOVED, not copied: left in place, the next person on this browser would read it.
+// The browser's storage, asked safely. It throws outright in a private window or when site
+// data is blocked, and when it is full: a chatbot that only wanted to remember its conversation
+// then showed nothing at all, or stayed busy for good. A chat that cannot be saved still works.
+export const chatStorage = {
+  get: (key) => {
+    try { return window.localStorage.getItem(key); }
+    catch (e) { return null; }
+  },
+  set: (key, value) => {
+    try { window.localStorage.setItem(key, value); return true; }
+    catch (e) { return false; }
+  },
+  remove: (key) => {
+    try { window.localStorage.removeItem(key); }
+    catch (e) { /* nothing to remove */ }
+  },
+};
+
 export const readChatStorage = (key, guestKey = null) => {
-  const saved = localStorage.getItem(key);
+  const saved = chatStorage.get(key);
   if (saved !== null) { return saved; }
   if (guestKey) {
-    const guest = localStorage.getItem(guestKey);
+    const guest = chatStorage.get(guestKey);
     if (guest !== null) {
-      localStorage.setItem(key, guest);
-      localStorage.removeItem(guestKey);
+      chatStorage.set(key, guest);
+      chatStorage.remove(guestKey);
     }
     return guest;
   }
   if (!key?.startsWith('mwai-admin-preview-chat-')) { return saved; }
-  const legacy = localStorage.getItem(key.replace('mwai-admin-preview-chat-', 'mwai-chat-'));
-  if (legacy !== null) { localStorage.setItem(key, legacy); }
+  const legacy = chatStorage.get(key.replace('mwai-admin-preview-chat-', 'mwai-chat-'));
+  if (legacy !== null) { chatStorage.set(key, legacy); }
   return legacy;
 };

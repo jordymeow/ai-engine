@@ -971,7 +971,7 @@ define( 'MWAI_OPENAI_MODELS', [
       'text' => [
         'in' => 4.00,
         'cache' => 0.40,
-        'out' => 16.00,
+        'out' => 24.00,
       ],
       'audio' => [
         'in' => 32.00,

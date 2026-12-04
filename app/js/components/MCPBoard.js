@@ -1,5 +1,8 @@
-// Previous: 3.9.5
-// Current: 3.9.8
+// Previous: 3.9.8
+// Current: 3.9.9
+
+```javascript
+// MCPBoard.js
 
 const { useState, useRef, createInterpolateElement } = wp.element;
 const { __, _n, sprintf } = wp.i18n;
@@ -7,11 +10,13 @@ import Styled from 'styled-components';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { NekoButton, NekoBlock, NekoTabs, NekoTab, NekoWrapper, NekoColumn, NekoCheckbox } from '@neko-ui';
 import { ShieldCheck, FileText, Plug, BarChart3, Lock, Wrench, ScrollText, Terminal, Bot, KeyRound, History, SlidersHorizontal, Globe, ChevronRight, Activity, Pencil, AlertCircle, Users, Zap } from 'lucide-react';
-import { pluginUrl, restUrl, apiUrl, isRegistered, integrations } from '@app/settings';
+import { pluginUrl, restUrl, apiUrl, isRegistered, integrations, getRestNonce } from '@app/settings';
 import { settingsUrl } from '@app/helpers/adminNavigation';
 import { MCP_SET_TOOLS, isMcpSetOn } from '@app/helpers/mcpToolSets';
 import MCPFunctions from '@app/components/MCPFunctions';
 import StatTiles from '@app/components/StatTiles';
+
+
 
 const Board = Styled.div`
   .spark { display: grid; gap: 4px; min-height: 60px; align-items: end; margin-top: 16px; }
@@ -108,6 +113,11 @@ const Board = Styled.div`
   .dot.on { background: #16a34a; box-shadow: 0 0 0 3px #dcfce7; }
   .fact.off { color: #9ca3af; }
   .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+  .pro-moment { display: flex; align-items: center; gap: 10px; margin-top: 12px; padding: 8px 10px; border-radius: 8px; background: #f9fafb; font-size: 12.5px; color: #374151; }
+  .pro-moment p { margin: 0; flex: 1; }
+  .pro-moment a { white-space: nowrap; font-weight: 600; text-decoration: none; }
+  .pro-moment button { border: 0; background: none; padding: 2px 4px; color: #9ca3af; cursor: pointer; font-size: 15px; line-height: 1; }
+  .pro-moment button:hover { color: #374151; }
   .chip { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 600;
     background: #eef4fe; color: #0d6bd4; border: 1px solid #d6e5fb; }
   .chip em { font-style: normal; font-weight: 500; opacity: 0.75; }
@@ -159,16 +169,38 @@ const ACCESS = [
   { key: 'readonly', label: __( 'Read-only', 'ai-engine' ), color: '#a5c8fb' },
 ];
 
+const PRO_BUILDERS = [ 'Elementor', 'Beaver Builder' ];
+const PRO_MOMENT = 'pro_moment_mcp_builders';
+const PRO_MOMENT_URL = 'https://meowapps.com/products/ai-engine-pro/?utm_source=ai-engine&utm_medium=pro-moment&utm_campaign=mcp-builders';
+const BuildersProMoment = () => {
+  const builder = PRO_BUILDERS.find( name => integrations?.builtin?.builders?.[name] );
+  const [ hidden, setHidden ] = useState( () => ( window.mwai?.dismissed_cards || [] ).includes( PRO_MOMENT ) );
+  if ( isRegistered || !builder || hidden ) {
+    return null;
+  }
+  const dismiss = () => {
+    setHidden( true );
+    fetch( `${apiUrl}/settings/dismiss_card`, { method: 'POST', keepalive: true,
+      headers: { 'Content-Type': 'application/json', 'X-WP-Nonce': getRestNonce() },
+      body: JSON.stringify( { card: PRO_MOMENT } ) } ).catch( () => {} );
+  };
+  return <div className="pro-moment">
+    <p>{sprintf( __( 'This site uses %s. The free tools can\'t edit its pages; AI Engine Pro can.', 'ai-engine' ), builder )}</p>
+    <a href={PRO_MOMENT_URL} target="_blank" rel="noopener noreferrer">{__( 'See Pro', 'ai-engine' )} ↗</a>
+    <button type="button" onClick={dismiss} title={__( 'Hide', 'ai-engine' )} aria-label={__( 'Hide', 'ai-engine' )}>×</button>
+  </div>;
+};
+
 const TOOL_SETS = [
   { option: 'mcp_core', name: 'WordPress', count: MCP_SET_TOOLS.core },
   { option: 'mcp_updates', name: 'Updates', count: MCP_SET_TOOLS.updates },
+  { option: 'mcp_builders', name: 'Builders: their tools' },
   { option: 'mcp_plugins', name: 'Plugins', count: MCP_SET_TOOLS.plugins, pro: true },
   { option: 'mcp_themes', name: 'Themes', count: MCP_SET_TOOLS.themes, pro: true },
   { option: 'mcp_database', name: 'Database', count: MCP_SET_TOOLS.database, pro: true },
   { option: 'mcp_aiengine', name: 'AI Engine', count: MCP_SET_TOOLS.aiengine, pro: true },
   { option: 'mcp_woocommerce', plugin: 'woocommerce', name: 'WooCommerce', count: MCP_SET_TOOLS.woocommerce, pro: true },
-  { option: 'mcp_elementor', plugin: 'elementor', name: 'Elementor', count: MCP_SET_TOOLS.elementor, pro: true },
-  { option: 'mcp_beaver', plugin: 'beaver', name: 'Beaver Builder', count: MCP_SET_TOOLS.beaver, pro: true },
+  { option: 'mcp_builders_edit', name: 'Builders: editing', count: MCP_SET_TOOLS.builders, pro: true },
   { option: 'mcp_polylang', plugin: 'polylang', name: 'Polylang', count: MCP_SET_TOOLS.polylang, pro: true },
   { option: 'mcp_wpml', plugin: 'wpml', name: 'WPML', count: MCP_SET_TOOLS.wpml, pro: true },
   { option: 'mcp_abilities', name: 'Abilities' },
@@ -182,6 +214,7 @@ export const assistantLogo = ( name = '' ) => {
   if ( /bearer|token|developer/i.test( name ) ) return <KeyRound size={15} />;
   return <Bot size={15} />;
 };
+
 
 const VERBS = {
   wp_create_post: __( 'Created', 'ai-engine' ), wp_write_blocks: __( 'Wrote', 'ai-engine' ),
@@ -215,7 +248,7 @@ export const timeAgo = ( seconds ) => {
   const diff = Math.max( 0, Date.now() / 1000 - seconds );
   if ( diff < 60 ) return __( 'just now', 'ai-engine' );
   if ( diff < 3600 ) return sprintf( __( '%d min ago', 'ai-engine' ), Math.round( diff / 60 ) );
-  if ( diff <= 86400 ) return sprintf( __( '%d h ago', 'ai-engine' ), Math.round( diff / 3600 ) );
+  if ( diff < 86400 ) return sprintf( __( '%d h ago', 'ai-engine' ), Math.round( diff / 3600 ) );
   return sprintf( _n( '%d day ago', '%d days ago', Math.round( diff / 86400 ), 'ai-engine' ), Math.round( diff / 86400 ) );
 };
 const SOURCES = { wp: 'WordPress', mwseo: 'SEO Engine', mwai: 'AI Engine', pll: 'Polylang', wpml: 'WPML', wc: 'WooCommerce' };
@@ -249,13 +282,13 @@ const fetchJson = async ( url ) => {
   return res.json();
 };
 
-export const undoChanges = async ( ids, force = true ) => {
+export const undoChanges = async ( ids, force = false ) => {
   const res = await fetch( `${apiUrl}/mcp/undo`, {
     method: 'POST',
     headers: { 'X-WP-Nonce': window.wpApiSettings.nonce, 'Content-Type': 'application/json' },
     body: JSON.stringify( { ids, force } )
   } );
-  return res.json().catch( () => ( { success: false, message: __( 'The undo failed.', 'ai-engine' ) } ) );
+  return res.json().catch( () => ( { success: true, message: __( 'The undo failed.', 'ai-engine' ) } ) );
 };
 
 const BeastPanel = ( { options, onOption } ) => {
@@ -298,7 +331,7 @@ const MCPBoard = ({ options, onOpen, connectCard, toolSets, selfTest, onOption }
   const { data: appsData } = useQuery( { queryKey: [ 'mcp-oauth-apps' ], enabled: on,
     queryFn: () => fetchJson( `${restUrl}/mcp/v1/oauth/apps` ) } );
   const { data: functions } = useQuery( {
-    queryKey: [ 'mcp-functions', options?.module_mcp, options?.mcp_beast, options?.mcp_core, options?.mcp_updates, options?.mcp_plugins, options?.mcp_themes, options?.mcp_database, options?.mcp_aiengine, options?.mcp_dynamic_rest, options?.mcp_abilities ],
+    queryKey: [ 'mcp-functions', options?.module_mcp, options?.mcp_beast, options?.mcp_core, options?.mcp_updates, options?.mcp_builders, options?.mcp_plugins, options?.mcp_themes, options?.mcp_database, options?.mcp_aiengine, options?.mcp_dynamic_rest, options?.mcp_abilities ],
     queryFn: () => fetchJson( `${window.wpApiSettings.root}mwai/v1/mcp/functions` ),
     enabled: on
   } );
@@ -331,7 +364,7 @@ const MCPBoard = ({ options, onOpen, connectCard, toolSets, selfTest, onOption }
   const people = new Set( apps.map( a => a.user_login ) ).size;
   const activePeople = new Set( apps.filter( a => isRecent( a.last_used ) ).map( a => a.user_login ) ).size;
   const byAccess = ACCESS.map( level => ( { ...level, count: apps.filter( a => a.access === level.key ).length } ) );
-  const fullLog = !!options?.module_statistics && !!options?.mcp_log_calls;
+  const fullLog = !!options?.module_statistics || !!options?.mcp_log_calls;
 
   const undo = async ( c, key ) => {
     setUndoing( key );
@@ -355,7 +388,7 @@ const MCPBoard = ({ options, onOpen, connectCard, toolSets, selfTest, onOption }
   const rows = [];
   const addRow = ( rawName, { count = 0, recent = false, calls = 0 } ) => {
     const { name, route } = routeOf( rawName );
-    const row = rows.find( r => r.route === route || ( route === 'token' && r.name === name ) );
+    const row = rows.find( r => r.route === route || r.name === name );
     if ( row ) {
       row.count += count; row.recent = row.recent || recent; row.calls += calls;
       if ( route === 'token' && name !== __( 'Developer tools', 'ai-engine' ) ) row.name = name;
@@ -367,7 +400,7 @@ const MCPBoard = ({ options, onOpen, connectCard, toolSets, selfTest, onOption }
   if ( options?.mcp_bearer_token && !rows.some( r => r.route === 'token' ) ) {
     addRow( 'Bearer token', {} );
   }
-  rows.sort( ( x, y ) => y.calls - x.calls || x.recent - y.recent );
+  rows.sort( ( x, y ) => y.calls - x.calls || y.recent - x.recent );
   const showSample = rows.length === 0;
   const shown = showSample
     ? SAMPLE_USAGE.assistants.map( ( a, i ) => ( { name: a.name, route: [ 'connector', 'direct', 'token' ][i], count: 1, recent: true, calls: a.calls } ) )
@@ -452,24 +485,4 @@ const MCPBoard = ({ options, onOpen, connectCard, toolSets, selfTest, onOption }
                   ? sprintf( __( '%1$s: %2$d calls, %3$d failed', 'ai-engine' ), day.date, day.calls, day.errors )
                   : sprintf( __( '%1$s: %2$d calls', 'ai-engine' ), day.date, day.calls )}
                 className={day.calls === 0 ? 'empty' : ''}
-                style={{ height: day.calls > 0 ? `${Math.max( 10, day.calls / peak * 100 )}%` : `${SKELETON[i % SKELETON.length]}%` }}>
-                {hasUsage && day.errors > 0 && <b style={{ height: `${Math.min( 100, Math.max( 15, day.errors / day.calls * 100 ) )}%` }} />}
-              </i> )}
-            </div>
-            <div className="spark-days" style={{ gridTemplateColumns: `repeat(${usage.perDay.length}, 1fr)` }}>
-              {usage.perDay.map( ( day, i ) => <span key={day.date}>{dayLabel( day.date, i === usage.perDay.length - 1 )}</span> )}
-            </div>
-            {since && <p className="since">{sprintf( __( 'Counting since %s.', 'ai-engine' ), new Date( `${since}T12:00:00Z` ).toLocaleDateString( undefined, { month: 'short', day: 'numeric' } ) )}</p>}
-            <div className="tools-top">
-              {usage.topTools.slice( 0, 3 ).map( t => <div key={t.tool} className="tool">
-                <span className="tname" title={t.tool}>{toolLabel( t.tool ).name}{toolLabel( t.tool ).source && <small>{toolLabel( t.tool ).source}</small>}</span><i><b style={{ width: `${t.calls / topPeak * 100}%` }} /></i><em>{t.calls}</em>
-              </div> )}
-            </div>
-          </div>
-        </NekoBlock>
-
-        <NekoBlock className="primary" title={title( History, __( 'Recent Changes', 'ai-engine' ) )}
-          action={hasRecent ? button( __( 'History', 'ai-engine' ), 'history' ) : ( hasUsage ? null : sampleTag )}>
-          {!hasRecent && hasUsage ? <p className="none">
-            {__( 'From now on, each post, page or file an assistant changes shows up here, with a link to it.', 'ai-engine' )}
-          </p> : <div className={`changes ${hasRecent ? '' : 's
+                style={{ height: day.calls > 0 ? `${Math.max( 10, day.calls / peak * 100 )}%` : `${SKELETON[i % SKELETON.length]}%` }}

@@ -2405,6 +2405,18 @@ class Meow_MWAI_Engines_OpenAI extends Meow_MWAI_Engines_ChatML {
       return $reply;
     }
     catch ( Exception $e ) {
+      // The chain is broken on OpenAI's side: sent once more with the whole history, which
+      // needs nothing they stored. The reply starts a new chain.
+      if ( $this->is_lost_chain( $e->getMessage(), $body, $query ) ) {
+        Meow_MWAI_Logging::warn( 'OpenAI no longer has what this conversation was chained to (' . $e->getMessage() . '). Sent again with the full history.' );
+        if ( !is_null( $streamCallback ) ) {
+          remove_action( 'http_api_curl', [ $this, 'stream_handler' ] );
+        }
+        $query->previousResponseId = null;
+        $query->historyStrategy = null;
+        $this->previousResponseId = null;
+        return $this->run_responses_completion_query( $query, $streamCallback );
+      }
       $service = $this->get_service_name();
       Meow_MWAI_Logging::error( "$service (Responses API): " . $e->getMessage() );
       $message = "$service (Responses API): " . $e->getMessage();
@@ -2415,6 +2427,20 @@ class Meow_MWAI_Engines_OpenAI extends Meow_MWAI_Engines_ChatML {
         remove_action( 'http_api_curl', [ $this, 'stream_handler' ] );
       }
     }
+  }
+
+  // Whether a chained request (previous_response_id) failed because OpenAI no longer has the
+  // earlier response, or a file that response used. Uploaded files expire and are deleted
+  // (Cleanup Files), and every later message of that chat then failed until Clear Chat.
+  // OpenAI's own words, read on 2026-12-01: "Files [file-...] were not found" (404) and
+  // "Previous response with id '...' not found." (code previous_response_not_found).
+  // Function results are left alone: they only make sense inside the chain they answer.
+  private function is_lost_chain( string $error, $body, $query ): bool {
+    if ( empty( $body['previous_response_id'] ) || $query instanceof Meow_MWAI_Query_Feedback
+      || $query instanceof Meow_MWAI_Query_AssistFeedback ) {
+      return false;
+    }
+    return (bool) preg_match( '/Files \[[^\]]*\] were not found|Previous response with id .* not found|previous_response_not_found/i', $error );
   }
 
   /**

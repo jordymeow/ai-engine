@@ -554,26 +554,7 @@ class Meow_MWAI_Labs_MCP_Core {
   }
 
   private function bust_post_cache( int $post_id, array $context = [] ): void {
-    if ( $post_id <= 0 ) {
-      return;
-    }
-    static $already_busted = [];
-    if ( isset( $already_busted[ $post_id ] ) ) {
-      return;
-    }
-    $already_busted[ $post_id ] = true;
-
-    clean_post_cache( $post_id );
-    $context = wp_parse_args( $context, [
-      'source' => 'mcp',
-      'tool' => null,
-      'batch' => false,
-    ] );
-    do_action( 'mwai_mcp_post_changed', $post_id, $context );
-    do_action( 'litespeed_purge_post', $post_id );
-    if ( function_exists( 'rocket_clean_post' ) ) {
-      rocket_clean_post( $post_id );
-    }
+    Meow_MWAI_Labs_MCP_Builders::purge( $post_id, $context );
   }
   #endregion
 
@@ -683,7 +664,7 @@ class Meow_MWAI_Labs_MCP_Core {
       ],
       'wp_create_user' => [
         'name' => 'wp_create_user',
-        'description' => 'Create a user. Requires user_login and user_email. Optional: user_pass (random if omitted), display_name, role.',
+        'description' => 'Create a user. user_pass is random if omitted.',
         'inputSchema' => [
           'type' => 'object',
           'properties' => [
@@ -742,7 +723,7 @@ class Meow_MWAI_Labs_MCP_Core {
       ],
       'wp_create_comment' => [
         'name' => 'wp_create_comment',
-        'description' => 'Insert a comment. Requires post_id and comment_content. Optional author, author_email, author_url, and comment_parent to reply inside an existing comment thread.',
+        'description' => 'Add a comment to a post. comment_parent replies inside an existing thread.',
         'inputSchema' => [
           'type' => 'object',
           'properties' => [
@@ -949,7 +930,7 @@ class Meow_MWAI_Labs_MCP_Core {
       ],
       'wp_get_post_snapshot' => [
         'name' => 'wp_get_post_snapshot',
-        'description' => 'Get complete post data in ONE call: all post fields, all meta, all terms/taxonomies, featured image, and author. Use this for WooCommerce products, events, or any post type where you need full context. Reduces 10-20 API calls to just 1. Returns structured JSON with post, meta, terms, thumbnail, and author keys.',
+        'description' => 'Get a post with its meta, terms, featured image and author in one call. Returns post, meta, terms, thumbnail and author.',
         'inputSchema' => [
           'type' => 'object',
           'properties' => [
@@ -1145,7 +1126,7 @@ class Meow_MWAI_Labs_MCP_Core {
       ],
       'wp_update_post_meta' => [
         'name' => 'wp_update_post_meta',
-        'description' => 'Update post meta efficiently. Use "meta" object to update MULTIPLE fields at once (e.g., {_price: "19.99", _stock: "50", _sku: "WIDGET"}), or use "key"+"value" for a single field. Essential for WooCommerce products and custom post types.',
+        'description' => 'Set custom fields of a post: "meta" for several at once (e.g. {_price: "19.99", _stock: "50"}), or "key" + "value" for one.',
         'inputSchema' => [
           'type' => 'object',
           'properties' => [
@@ -1399,7 +1380,7 @@ class Meow_MWAI_Labs_MCP_Core {
       ],
       'mwai_image' => [
         'name' => 'mwai_image',
-        'description' => 'Generate an image with AI Engine and store it in the Media Library. Uses the site\'s default image model unless envId/model are given. Optional: title, caption, description, alt, filename. Returns { id, url, title, caption, alt }.',
+        'description' => 'Generate an image with AI Engine and store it in the Media Library. Uses the site\'s default image model unless envId/model are given. Returns { id, url, title, caption, alt }.',
         'inputSchema' => [
           'type' => 'object',
           'properties' => [
@@ -2131,19 +2112,11 @@ class Meow_MWAI_Labs_MCP_Core {
         if ( $this->is_protected_for_viewer( $p ) ) {
           $out['protected'] = true;
         }
-        // On an Elementor page, post_content is only a plain copy: editing it changes nothing
-        // visible, and agents reported success anyway. Say so, and point to the right tools.
-        if ( defined( 'ELEMENTOR_VERSION' ) && get_post_meta( $p->ID, '_elementor_edit_mode', true ) === 'builder' ) {
-          $out['builder'] = 'elementor';
-          $out['builder_note'] = class_exists( 'MeowPro_MWAI_MCP_Elementor' ) && $this->core->mcp_set_on( 'mcp_elementor' )
-            ? 'Built with Elementor: post_content is only a copy. Read and edit it with elementor_get_page and the other elementor_* tools.'
-            : 'Built with Elementor: post_content is only a copy, and editing it will not change the visible page. The Elementor tools can be turned on in AI Engine → Settings → MCP → Tools.';
-        }
-        // Same for the shortcode builders: the content is the builder's own tree of shortcodes.
-        $shortcode_builder = empty( $out['builder'] ) ? Meow_MWAI_Labs_MCP_Shortcodes::builder_of( (string) $p->post_content ) : null;
-        if ( $shortcode_builder ) {
-          $out['builder'] = strtolower( $shortcode_builder );
-          $out['builder_note'] = 'Built with ' . $shortcode_builder . ': the content is a tree of ' . $shortcode_builder . ' shortcodes. Read it with wp_get_shortcodes and change it with wp_edit_shortcodes, which keep the layout. Do not replace it with blocks or plain HTML.';
+        // A page a builder owns is not ordinary content: say so, and name the right tools.
+        $builder = Meow_MWAI_Labs_MCP_Builders::of( $p );
+        if ( $builder ) {
+          $out['builder'] = $builder['slug'];
+          $out['builder_note'] = Meow_MWAI_Labs_MCP_Builders::note( $builder );
         }
         $this->add_result_text( $r, wp_json_encode( $out, JSON_PRETTY_PRINT ) );
         break;

@@ -8,8 +8,10 @@
 // was pinned on this site when an administrator paired it. Nothing here runs a tool: a decided
 // call still has to be made again by the assistant, signed in as its own WordPress user.
 //
-// The signed string, agreed with the platform (2026-11-28):
-//   v1.<unix time>.<nonce>.<HTTP method>.<REST route>.<sha256 hex of the body>
+// The signed string, agreed with the platform (v2, 2026-12-01):
+//   v2.<site id>.<unix time>.<nonce>.<HTTP method>.<REST route>.<sha256 hex of the body>
+// The site id is the one the platform gave this site at pairing. Without it (v1), a request
+// signed for one site of a fleet was just as valid on every other site of that fleet.
 // Headers: RunWP-Timestamp, RunWP-Nonce (32 to 64 hex), RunWP-Signature (base64), RunWP-Key-Id.
 // The route is the REST route (/mwai/v1/mcp/fleet/approvals), not the URL: a site in a
 // subfolder or with plain permalinks reaches it by a different address, and both sides must
@@ -81,6 +83,18 @@ class Meow_MWAI_Labs_MCP_Fleet {
     delete_option( self::OPTION );
   }
 
+  // What the platform may do through its connection: "read", "full", or null when the
+  // connection was revoked or the administrator who paired the site is no longer one.
+  public static function access(): ?string {
+    $link = self::link();
+    $oauth = Meow_MWAI_Labs_MCP_OAuth::instance();
+    $userId = (int) ( $link['paired_by'] ?? 0 );
+    if ( !$link || empty( $link['client_id'] ) || !$oauth || !$userId || !user_can( $userId, 'manage_options' ) ) {
+      return null;
+    }
+    return $oauth->connection_access( (string) $link['client_id'], $userId );
+  }
+
   // Where the platform lives. A filter, so a local copy of the platform can be used in tests.
   public static function platform(): string {
     return untrailingslashit( (string) apply_filters( 'mwai_fleet_platform', self::PLATFORM ) );
@@ -97,7 +111,6 @@ class Meow_MWAI_Labs_MCP_Fleet {
       return [ 'paired' => false, 'platform' => self::platform() ];
     }
     $user = get_userdata( (int) ( $link['paired_by'] ?? 0 ) );
-    $oauth = Meow_MWAI_Labs_MCP_OAuth::instance();
     return [
       'paired' => true,
       'platform' => $link['platform'] ?? '',
@@ -105,7 +118,7 @@ class Meow_MWAI_Labs_MCP_Fleet {
       'siteId' => $link['site_id'] ?? '',
       // Read from the connection itself, never kept beside it: Connections can change or
       // revoke it too. null = revoked there, the platform can no longer reach the site.
-      'access' => $oauth && !empty( $link['client_id'] ) ? $oauth->connection_access( (string) $link['client_id'], (int) $link['paired_by'] ) : null,
+      'access' => self::access(),
       'pairedAt' => (int) ( $link['paired_at'] ?? 0 ),
       'pairedBy' => $user ? $user->display_name : '',
       'mine' => (int) ( $link['paired_by'] ?? 0 ) === get_current_user_id(),
@@ -161,6 +174,9 @@ class Meow_MWAI_Labs_MCP_Fleet {
     if ( !is_array( $pending ) || !preg_match( '/^[0-9a-f]{16,128}$/', $code ) || !hash_equals( (string) $pending['state'], $state ) ) {
       return $fail( 'This pairing has expired or was not started from here. Start again.' );
     }
+    // Pairing again starts from nothing: the previous connection is revoked and its keys are
+    // forgotten, so an older pairing (another administrator's, another fleet's) cannot linger.
+    self::leave();
     $oauth = Meow_MWAI_Labs_MCP_OAuth::instance();
     $access = $oauth ? $oauth->mint_connection( $userId, 'Run WP', Meow_MWAI_Labs_MCP_OAuth::SCOPE_READ ) : null;
     if ( !$access ) {
@@ -175,6 +191,13 @@ class Meow_MWAI_Labs_MCP_Fleet {
     $status = is_wp_error( $response ) ? 0 : (int) wp_remote_retrieve_response_code( $response );
     $pinned = $status === 200 && is_array( $answer )
       && self::pin_key( self::platform(), (string) ( $answer['key_id'] ?? '' ), (string) ( $answer['public_key'] ?? '' ), $userId );
+    $siteId = is_array( $answer ) ? sanitize_text_field( (string) ( $answer['site_id'] ?? '' ) ) : '';
+    if ( $pinned && $siteId === '' ) {
+      // Every request names the site it is for: a pairing without a site id could never be used.
+      delete_option( self::OPTION );
+      $pinned = false;
+      $answer['error'] = 'the platform gave this site no id';
+    }
     if ( !$pinned ) {
       // Nothing may outlive a pairing that did not complete: the platform may already hold the tokens.
       $oauth->revoke_connection( $access['client_id'], $userId );
@@ -183,7 +206,7 @@ class Meow_MWAI_Labs_MCP_Fleet {
     }
     $link = self::link();
     $link['client_id'] = $access['client_id'];
-    $link['site_id'] = sanitize_text_field( (string) ( $answer['site_id'] ?? '' ) );
+    $link['site_id'] = $siteId;
     $link['fleet'] = sanitize_text_field( (string) ( $answer['fleet'] ?? '' ) );
     update_option( self::OPTION, $link, false );
     return new WP_REST_Response( [ 'success' => true ] + self::status(), 200 );
@@ -220,6 +243,12 @@ class Meow_MWAI_Labs_MCP_Fleet {
     if ( !$link ) {
       return 'This site is not part of a fleet.';
     }
+    // The platform acts through the connection of the administrator who paired the site. Once
+    // that connection is revoked, or that person is no longer an administrator, nothing of the
+    // link may keep working, signed or not.
+    if ( self::access() === null ) {
+      return 'This site no longer accepts the platform: its connection was revoked, or the person who paired it is no longer an administrator.';
+    }
     $time = (string) $request->get_header( 'RunWP-Timestamp' );
     $nonce = (string) $request->get_header( 'RunWP-Nonce' );
     $signature = base64_decode( (string) $request->get_header( 'RunWP-Signature' ), true );
@@ -241,7 +270,11 @@ class Meow_MWAI_Labs_MCP_Fleet {
     if ( !$public ) {
       return 'The signing key is not known to this site.';
     }
-    $signed = implode( '.', [ 'v1', $time, $nonce, strtoupper( $request->get_method() ), $request->get_route(), hash( 'sha256', (string) $request->get_body() ) ] );
+    $siteId = (string) ( $link['site_id'] ?? '' );
+    if ( $siteId === '' ) {
+      return 'This site was paired before requests named their site. Disconnect it and connect it again.';
+    }
+    $signed = implode( '.', [ 'v2', $siteId, $time, $nonce, strtoupper( $request->get_method() ), $request->get_route(), hash( 'sha256', (string) $request->get_body() ) ] );
     try {
       $valid = sodium_crypto_sign_verify_detached( $signature, $signed, $public );
     }
@@ -269,18 +302,33 @@ class Meow_MWAI_Labs_MCP_Fleet {
 
   #region Approvals
   // GET: what waits for a decision. POST { key, approve }: decide one, then the list again.
+  // A platform that may only look (the pairing starts that way) sees what waits, never the
+  // arguments of the calls (they can hold content of the site), and decides nothing.
   public function rest_approvals( WP_REST_Request $request ) {
+    $full = self::access() === 'full';
+    $pending = function () use ( $full ) {
+      return array_map( function ( $item ) use ( $full ) {
+        // The summary is written from the arguments (a post's title, the SQL of a query): a
+        // platform that may only look gets which tool waits and since when, nothing of the call.
+        if ( !$full ) {
+          unset( $item['args'], $item['summary'], $item['user'] );
+        }
+        return $item;
+      }, Meow_MWAI_Labs_MCP_Approvals::pending() );
+    };
     if ( $request->get_method() === 'POST' ) {
+      if ( !$full ) {
+        return new WP_REST_Response( [ 'success' => false, 'message' => 'This site only lets the platform look: an administrator must allow changes on the site before it can decide.',
+          'pending' => $pending() ], 200 );
+      }
       $params = $request->get_json_params();
       $key = sanitize_key( (string) ( $params['key'] ?? '' ) );
       $decided = $key !== '' && Meow_MWAI_Labs_MCP_Approvals::decide( $key, !empty( $params['approve'] ), 'platform' );
       if ( !$decided ) {
-        return new WP_REST_Response( [ 'success' => false, 'message' => 'This request has expired or was already decided.',
-          'pending' => Meow_MWAI_Labs_MCP_Approvals::pending() ], 200 );
+        return new WP_REST_Response( [ 'success' => false, 'message' => 'This request has expired or was already decided.', 'pending' => $pending() ], 200 );
       }
     }
-    return new WP_REST_Response( [ 'success' => true, 'level' => Meow_MWAI_Labs_MCP_Approvals::level(),
-      'pending' => Meow_MWAI_Labs_MCP_Approvals::pending() ], 200 );
+    return new WP_REST_Response( [ 'success' => true, 'level' => Meow_MWAI_Labs_MCP_Approvals::level(), 'access' => $full ? 'full' : 'read', 'pending' => $pending() ], 200 );
   }
   #endregion
 }

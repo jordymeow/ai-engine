@@ -911,12 +911,20 @@ class Meow_MWAI_API {
 
     // Inject any additional params (which may override the defaults)
     $query->inject_params( $params );
+    // What the query is for, as logged in Insights (e.g. "query-rewrite" for an internal step).
+    if ( !empty( $params['feature'] ) && is_string( $params['feature'] ) ) {
+      $query->feature = sanitize_key( $params['feature'] );
+    }
 
     try {
       $reply = $mwai_core->run_query( $query );
       return $reply->result;
     }
     catch ( Exception $e ) {
+      // A refusal (a usage limit) would refuse the default model the same way.
+      if ( $e instanceof Meow_MWAI_RefusedException ) {
+        throw $e;
+      }
       // If Fast Model fails, try with default model
       Meow_MWAI_Logging::warn( 'Fast Model failed: ' . $e->getMessage() . ' - Falling back to default model.' );
 
@@ -938,6 +946,7 @@ class Meow_MWAI_API {
       unset( $fallbackParams['model'] );
       unset( $fallbackParams['envId'] );
       $fallbackQuery->inject_params( $fallbackParams );
+      $fallbackQuery->feature = $query->feature;
 
       $reply = $mwai_core->run_query( $fallbackQuery );
       return $reply->result;

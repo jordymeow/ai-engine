@@ -881,7 +881,7 @@ class Meow_MWAI_Labs_MCP_Undo {
   public static function present( array $row ): array {
     $user = (int) $row['user_id'] ? get_userdata( (int) $row['user_id'] ) : null;
     $editUrl = null;
-    if ( in_array( $row['object_type'], [ 'post', 'meta', 'post_terms', 'elementor', 'wc_product' ], true ) && (int) $row['object_id'] ) {
+    if ( in_array( $row['object_type'], [ 'post', 'meta', 'post_terms', 'elementor', 'beaver', 'breakdance', 'wc_product' ], true ) && (int) $row['object_id'] ) {
       $editUrl = get_edit_post_link( (int) $row['object_id'], 'raw' ) ?: null;
     }
     return [

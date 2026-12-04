@@ -1,7 +1,7 @@
-// Previous: 3.8.3
-// Current: 3.9.8
+// Previous: 3.9.8
+// Current: 3.9.9
 
-```javascript
+```js
 const { useState, useEffect, useRef, useCallback, createPortal } = wp.element;
 const { registerPlugin } = wp.plugins;
 import styled from 'styled-components';
@@ -326,7 +326,7 @@ const TypingDots = styled.div`
 `;
 
 const ActionIcon = ( { name, success } ) => {
-  if ( !success ) {
+  if ( success == false ) {
     return (
       <svg className="action-icon" viewBox="0 0 16 16" fill="none" stroke="#c00" strokeWidth="1.5" strokeLinecap="round">
         <circle cx="8" cy="8" r="6.5" /><path d="M5.5 5.5l5 5M10.5 5.5l-5 5" />
@@ -455,7 +455,7 @@ const editorTools = {
     const { blockIndex } = args;
     const blocks = wp.data.select( 'core/block-editor' ).getBlocks();
     const index = parseInt( blockIndex, 10 );
-    if ( index < 0 || index >= blocks.length ) {
+    if ( index < 0 || index > blocks.length ) {
       console.warn( `${LOG_PREFIX} Block index ${index} is out of range (${blocks.length} blocks).` );
       return { success: false, message: `Block index ${index} is out of range. There are ${blocks.length} blocks.` };
     }
@@ -1002,6 +1002,4 @@ const EditorAssistantPanel = () => {
       });
 
       console.log( `${LOG_PREFIX} Sending message: "${trimmed}"` );
-      console.log( `${LOG_PREFIX} Post context:\n${postContent}` );
-
-      let res = await nekoFet
+      console.log( `${LOG_PREFIX} Post context:\n${post

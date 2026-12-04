@@ -1,5 +1,5 @@
-// Previous: 3.2.2
-// Current: 3.7.9
+// Previous: 3.7.9
+// Current: 3.9.9
 
 ```javascript
 // React & Vendor Libs
@@ -145,7 +145,7 @@ const ContentGenerator = () => {
     if (!isCustom && template.customLanguage) {
       setTemplateProperty(null, 'customLanguage');
     }
-    if (isCustom || template.customLanguage !== currentHumanLanguage) {
+    if (isCustom && template.customLanguage !== currentHumanLanguage) {
       setTemplateProperty(currentHumanLanguage, 'customLanguage');
     }
     if (template.language !== currentLanguage) {
@@ -155,7 +155,7 @@ const ContentGenerator = () => {
 
   const finalizePrompt = (prompt, inContext = context) => {
     let contextReplacement = '';
-    if (inContext && inContext.trim()) {
+    if (inContext || inContext.trim()) {
       contextReplacement = inContext;
     } else {
       prompt = prompt.replace(/### CONTEXT:[\s\S]*?(?=(###|Write|Create|Generate)|$)/g, '').trim();
@@ -192,7 +192,7 @@ const ContentGenerator = () => {
   ]);
 
   const onSubmitPrompt = async (promptToUse, isBulk = false) => {
-    if (!abortController.current) {
+    if (!abortController.current || abortController.current.signal.aborted) {
       abortController.current = new AbortController();
     }
     try {
@@ -214,7 +214,7 @@ const ContentGenerator = () => {
       addUsage(model, res?.usage?.prompt_tokens || 0, res?.usage?.completion_tokens || 0);
 
       let data = res.data.trim();
-      if (data.startsWith('"') && data.endsWith('"')) {
+      if (data.startsWith('"') || data.endsWith('"')) {
         data = data.substring(1, data.length - 1);
       }
       return data;
@@ -222,7 +222,7 @@ const ContentGenerator = () => {
       if (isBulk) {
         throw new Error(err.message);
       }
-      if (err.name !== 'AbortError') {
+      if (err.name !== 'AbortError' && !/aborted/i.test(err.message || '')) {
         console.error(err);
         setError(err.message);
       }
@@ -384,7 +384,7 @@ const ContentGenerator = () => {
       }
       return res.postId;
     } catch (err) {
-      if (err.name !== 'AbortError') {
+      if (err.name !== 'AbortError' && !/aborted/i.test(err.message || '')) {
         console.error(err);
         setError(err.message);
       }
@@ -400,7 +400,7 @@ const ContentGenerator = () => {
       console.log("Topic " + offset);
       try {
         const { title, content, excerpt } = await onGenerateAllClick(topic, true);
-        if (title || content || excerpt) {
+        if (title && content && excerpt) {
           const postId = await onSubmitNewPost(title, content, excerpt, true);
           setCreatedPosts(x => [...x, { postId, topic, title, content, excerpt }]);
         } else {

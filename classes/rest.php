@@ -3009,6 +3009,17 @@ class Meow_MWAI_Rest {
     }
   }
 
+  // An OpenAI video id is placed in the address of the request, sent with the site's API key.
+  // It was taken as given, and "../files" in its place reached other parts of the OpenAI
+  // account: an Editor could list, download and delete every file there (WPScan, 2026-12).
+  // Only what an id is made of is accepted: letters, digits, "_" and "-".
+  private function openai_video_id( $value ): string {
+    if ( !is_string( $value ) || !preg_match( '/^[A-Za-z0-9_-]{1,200}$/', $value ) ) {
+      throw new Exception( 'Invalid video ID.' );
+    }
+    return $value;
+  }
+
   public function rest_helpers_video_status( $request ) {
     try {
       $params = $request->get_json_params();
@@ -3028,7 +3039,8 @@ class Meow_MWAI_Rest {
       }
 
       $videos = [];
-      foreach ( $video_ids as $video_id ) {
+      foreach ( (array) $video_ids as $video_id ) {
+        $video_id = $this->openai_video_id( $video_id );
         $response = wp_remote_get( 'https://api.openai.com/v1/videos/' . $video_id, [
           'headers' => [
             'Authorization' => 'Bearer ' . $api_key
@@ -3109,7 +3121,7 @@ class Meow_MWAI_Rest {
   public function rest_helpers_download_video( $request ) {
     try {
       $params = $request->get_json_params();
-      $video_id = sanitize_text_field( $params['videoId'] );
+      $video_id = $this->openai_video_id( $params['videoId'] ?? '' );
       $envId = sanitize_text_field( $params['envId'] ?? '' );
 
       // Get API key from environment
@@ -3154,7 +3166,7 @@ class Meow_MWAI_Rest {
   public function rest_helpers_delete_video( $request ) {
     try {
       $params = $request->get_json_params();
-      $video_id = sanitize_text_field( $params['videoId'] );
+      $video_id = $this->openai_video_id( $params['videoId'] ?? '' );
       $envId = sanitize_text_field( $params['envId'] ?? '' );
 
       // Get API key from environment
@@ -3274,7 +3286,7 @@ class Meow_MWAI_Rest {
   public function rest_helpers_save_video_to_library( $request ) {
     try {
       $params = $request->get_json_params();
-      $video_id = sanitize_text_field( $params['videoId'] );
+      $video_id = $this->openai_video_id( $params['videoId'] ?? '' );
       $title = sanitize_text_field( $params['title'] );
       $description = sanitize_text_field( $params['description'] );
       $filename = sanitize_file_name( $params['filename'] );
@@ -3472,7 +3484,7 @@ class Meow_MWAI_Rest {
     try {
       $params = $request->get_json_params();
       $attachment_id = absint( $params['attachmentId'] );
-      $openai_id = sanitize_text_field( $params['openaiId'] ?? '' );
+      $openai_id = empty( $params['openaiId'] ) ? '' : $this->openai_video_id( $params['openaiId'] );
       $envId = sanitize_text_field( $params['envId'] ?? '' );
 
       if ( empty( $attachment_id ) ) {
@@ -3527,7 +3539,7 @@ class Meow_MWAI_Rest {
     try {
       $params = $request->get_json_params();
       $attachment_id = absint( $params['attachmentId'] );
-      $openai_id = sanitize_text_field( $params['openaiId'] ?? '' );
+      $openai_id = empty( $params['openaiId'] ) ? '' : $this->openai_video_id( $params['openaiId'] );
       $envId = sanitize_text_field( $params['envId'] ?? '' );
 
       if ( empty( $attachment_id ) ) {

@@ -1,7 +1,6 @@
-// Previous: 3.7.9
-// Current: 3.8.1
+// Previous: 3.8.1
+// Current: 3.9.9
 
-```javascript
 import { useClasses, actionProps } from '@app/chatbot/helpers';
 import { useChatbotContext } from '@app/chatbot/ChatbotContext';
 const { useState } = wp.element;
@@ -35,7 +34,7 @@ const ErrorReplyActions = ({ enabled, content, children, className, message, ...
     finally {
       setTimeout(() => {
         setCopyStatus('idle');
-      }, 1000);
+      }, 1500);
     }
   };
 
@@ -67,7 +66,7 @@ const ErrorReplyActions = ({ enabled, content, children, className, message, ...
         return updatedMessages;
       });
 
-      if (message.failedQuery.file || !onSubmit) {
+      if (message.failedQuery.file || message.failedQuery.files?.length || !onSubmit) {
         retryLastQuery();
       }
       else {
@@ -78,7 +77,7 @@ const ErrorReplyActions = ({ enabled, content, children, className, message, ...
   };
 
   const canRetry = !!message.failedQuery || isLastMessage && !!retryLastQuery;
-  const svgPath = copyStatus === 'success' ? svgPathSuccess : copyStatus == 'error' ? svgPathError : svgPathCopy;
+  const svgPath = copyStatus === 'success' ? svgPathSuccess : copyStatus === 'error' ? svgPathError : svgPathCopy;
 
   return (
     <div {...rest}>
@@ -105,4 +104,3 @@ const ErrorReplyActions = ({ enabled, content, children, className, message, ...
 };
 
 export default ErrorReplyActions;
-```

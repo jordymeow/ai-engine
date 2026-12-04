@@ -12,13 +12,25 @@
  * permission_callback against the MCP user.
  */
 class Meow_MWAI_Labs_MCP_Abilities {
+  // Page builders that bring their own agent tools. The "Page builders" switch passes these
+  // on even when Abilities is off: the owner already turned them on inside the builder.
+  // Only builders whose tools were tried on a real install. Elementor (about 40 abilities, for
+  // its newer "atomic" elements only) and SeedProd bring theirs too: add them once tested.
+  public const BUILDER_NAMESPACES = [ 'bricks', 'breakdance', 'oxygen', 'siteorigin-panels' ];
+
   /** MCP tool name → ability name. */
   private $tool_map = [];
 
   /** Tool names whose ability takes a non-object input, wrapped as { input }. */
   private $wrapped = [];
 
-  public function __construct() {
+  /** Dispatcher tool name → the abilities it runs, for builders with too many to list. */
+  private $dispatchers = [];
+
+  private $builders_only = false;
+
+  public function __construct( bool $builders_only = false ) {
+    $this->builders_only = $builders_only;
     if ( !function_exists( 'wp_get_abilities' ) ) {
       return;
     }
@@ -32,12 +44,28 @@ class Meow_MWAI_Labs_MCP_Abilities {
     add_filter( 'mwai_mcp_callback', [ $this, 'handle_call' ], 99, 4 );
   }
 
-  /** The abilities that opted into public exposure, after `mwai_mcp_abilities`. */
-  public static function exposed(): array {
+  /** Whether this ability belongs to a page builder ("bricks/get-design-context"). */
+  public static function is_builder_ability( string $name ): bool {
+    return in_array( strtok( $name, '/' ), self::BUILDER_NAMESPACES, true );
+  }
+
+  /**
+   * The abilities that opted into public exposure, after `mwai_mcp_abilities`.
+   * With $builders_only, only the ones a page builder brings.
+   */
+  public static function exposed( bool $builders_only = false ): array {
     if ( !function_exists( 'wp_get_abilities' ) ) {
       return [];
     }
-    $abilities = array_filter( wp_get_abilities(), function ( $ability ) {
+    $abilities = array_filter( wp_get_abilities(), function ( $ability ) use ( $builders_only ) {
+      if ( $builders_only && !self::is_builder_ability( $ability->get_name() ) ) {
+        return false;
+      }
+      // Never an ability that runs PHP it is given (Bricks has "bricks/execute-php"): AI Engine
+      // gives assistants curated tools, not a shell, whoever offers one.
+      if ( preg_match( '#/(execute|run|eval)-php$#', $ability->get_name() ) ) {
+        return false;
+      }
       $meta = $ability->get_meta();
       $mcp_public = $meta['mcp']['public'] ?? null;
       if ( $mcp_public === false ) {
@@ -50,16 +78,32 @@ class Meow_MWAI_Labs_MCP_Abilities {
   }
 
   /**
-   * Category label → number of exposed abilities, for the Settings screen.
-   * False when this WordPress has no Abilities API.
+   * Bricks registers about 170 abilities and means only a dozen to be tools of their own: the
+   * rest are run by name through a dispatcher. Its own list decides which, so an assistant is
+   * not handed 170 tools. Null for a builder that has no such list.
    */
-  public static function summary() {
+  private static function own_tools_of( string $namespace ): ?array {
+    if ( $namespace !== 'bricks' || !class_exists( '\Bricks\Abilities\Manager' ) ) {
+      return null;
+    }
+    $manager = '\Bricks\Abilities\Manager';
+    $named = apply_filters( 'bricks/abilities/named_tools', constant( $manager . '::NAMED_TOOLS_ON_DEFAULT_SERVER' ) );
+    $always = defined( $manager . '::ALWAYS_ON_ABILITIES' ) ? constant( $manager . '::ALWAYS_ON_ABILITIES' ) : [];
+    return array_merge( is_array( $named ) ? $named : [], is_array( $always ) ? $always : [] );
+  }
+
+  /**
+   * Category label → number of exposed abilities, for the Settings screen. With
+   * $builders_only, builder name → number of its abilities. False when this WordPress has
+   * no Abilities API.
+   */
+  public static function summary( bool $builders_only = false ) {
     if ( !function_exists( 'wp_get_abilities' ) ) {
       return false;
     }
     $summary = [];
-    foreach ( self::exposed() as $ability ) {
-      $label = self::category_label( $ability );
+    foreach ( self::exposed( $builders_only ) as $ability ) {
+      $label = $builders_only ? ucwords( str_replace( '-', ' ', (string) strtok( $ability->get_name(), '/' ) ) ) : self::category_label( $ability );
       $summary[ $label ] = ( $summary[ $label ] ?? 0 ) + 1;
     }
     arsort( $summary );
@@ -82,7 +126,17 @@ class Meow_MWAI_Labs_MCP_Abilities {
 
   public function register_tools( $prev_tools ) {
     $taken = array_column( $prev_tools, 'name' );
-    foreach ( self::exposed() as $ability ) {
+    $own = [];
+    $this->dispatchers = [];
+    foreach ( self::exposed( $this->builders_only ) as $ability ) {
+      $namespace = (string) strtok( $ability->get_name(), '/' );
+      if ( !array_key_exists( $namespace, $own ) ) {
+        $own[$namespace] = self::own_tools_of( $namespace );
+      }
+      if ( $own[$namespace] !== null && !in_array( $ability->get_name(), $own[$namespace], true ) ) {
+        $this->dispatchers[ $this->tool_name( $namespace . '/execute-ability' ) ][] = $ability->get_name();
+        continue;
+      }
       $tool_name = $this->tool_name( $ability->get_name() );
       if ( in_array( $tool_name, $taken, true ) ) {
         // Once a day per ability: a lasting clash would otherwise log on every tools/list.
@@ -130,6 +184,36 @@ class Meow_MWAI_Labs_MCP_Abilities {
         'ability' => $ability->get_name(),
       ];
     }
+    foreach ( $this->dispatchers as $tool_name => $names ) {
+      if ( in_array( $tool_name, $taken, true ) ) {
+        unset( $this->dispatchers[$tool_name] );
+        continue;
+      }
+      $namespace = (string) strtok( $names[0], '/' );
+      $prev_tools[] = [
+        'name' => $tool_name,
+        'description' => sprintf(
+          'Run one of the %1$d other %2$s abilities that are not tools of their own here, by its name (for example "%3$s"), with its parameters. This is what the guidance of %2$s calls the "mcp-adapter-execute-ability" dispatcher.',
+          count( $names ),
+          ucfirst( $namespace ),
+          $names[0]
+        ),
+        'category' => ucfirst( $namespace ),
+        'inputSchema' => [
+          'type' => 'object',
+          'properties' => [
+            'ability_name' => [ 'type' => 'string', 'description' => 'The ability to run, with its "' . $namespace . '/" prefix.' ],
+            'parameters' => [ 'type' => 'object', 'description' => 'The input of that ability.', 'additionalProperties' => true ],
+          ],
+          'required' => [ 'ability_name' ],
+        ],
+        'annotations' => [ 'title' => ucfirst( $namespace ) . ': run an ability', 'readOnlyHint' => false, 'destructiveHint' => true ],
+        // It can run anything the builder offers, so it is held to the strictest level.
+        'accessLevel' => 'admin',
+        'source' => 'ability',
+        'ability' => $namespace . '/*',
+      ];
+    }
     return $prev_tools;
   }
 
@@ -140,6 +224,21 @@ class Meow_MWAI_Labs_MCP_Abilities {
     if ( empty( $this->tool_map ) ) {
       $this->register_tools( [] );
     }
+    $args = is_array( $args ) ? $args : [];
+    if ( isset( $this->dispatchers[ $tool ] ) ) {
+      $name = (string) ( $args['ability_name'] ?? '' );
+      if ( !in_array( $name, $this->dispatchers[ $tool ], true ) ) {
+        $direct = array_search( $name, $this->tool_map, true );
+        throw new Exception( $direct !== false
+          ? "\"{$name}\" is a tool of its own here: call {$direct}."
+          : "\"{$name}\" is not an ability this tool can run. Check the name, prefix included." );
+      }
+      $parameters = $args['parameters'] ?? [];
+      // Some MCP clients send objects as JSON strings.
+      $parameters = is_string( $parameters ) ? json_decode( $parameters, true ) : $parameters;
+      $args = is_array( $parameters ) ? $parameters : [];
+      $this->tool_map[ $tool ] = $name;
+    }
     if ( !isset( $this->tool_map[ $tool ] ) ) {
       return $result;
     }
@@ -148,7 +247,6 @@ class Meow_MWAI_Labs_MCP_Abilities {
       throw new Exception( "The ability behind \"{$tool}\" is no longer registered." );
     }
 
-    $args = is_array( $args ) ? $args : [];
     if ( isset( $this->wrapped[ $tool ] ) ) {
       $input = $args['input'] ?? null;
     }

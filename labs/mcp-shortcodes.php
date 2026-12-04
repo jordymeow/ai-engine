@@ -452,9 +452,7 @@ class Meow_MWAI_Labs_MCP_Shortcodes {
     if ( is_wp_error( $saved ) ) {
       throw new Exception( $saved->get_error_message() );
     }
-    // WPBakery builds its CSS from the shortcodes and caches it: rebuilt on the next view.
-    delete_post_meta( $post->ID, '_wpb_shortcodes_default_css_updated' );
-    delete_post_meta( $post->ID, '_wpb_shortcodes_custom_css_updated' );
+    Meow_MWAI_Labs_MCP_Builders::purge( (int) $post->ID, [ 'tool' => 'wp_edit_shortcodes' ] );
     $fresh = get_post( $post->ID )->post_content;
     return [ 'ID' => $post->ID, 'saved' => true, 'hash' => substr( md5( $fresh ), 0, 12 ), 'shortcodes' => self::outline( self::parse( $fresh ) ) ];
   }

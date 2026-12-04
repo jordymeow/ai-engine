@@ -465,7 +465,15 @@ class Meow_MWAI_Labs_MCP_OAuth {
     if ( !is_array( $redirect_uris ) || empty( $redirect_uris ) ) {
       return $this->oauth_error( 'invalid_redirect_uri', 'redirect_uris is required and must be a non-empty array.', 400 );
     }
+    // Registration is open to anyone, by design of the protocol, so what it stores is bounded:
+    // real apps register one to three short addresses.
+    if ( count( $redirect_uris ) > 20 ) {
+      return $this->oauth_error( 'invalid_redirect_uri', 'Too many redirect_uris (20 at most).', 400 );
+    }
     foreach ( $redirect_uris as $uri ) {
+      if ( is_string( $uri ) && strlen( $uri ) > 2000 ) {
+        return $this->oauth_error( 'invalid_redirect_uri', 'A redirect_uri is too long (2000 characters at most).', 400 );
+      }
       if ( !is_string( $uri ) || $uri === '' ) {
         return $this->oauth_error( 'invalid_redirect_uri', 'Each redirect_uri must be a non-empty string.', 400 );
       }
@@ -499,6 +507,7 @@ class Meow_MWAI_Labs_MCP_OAuth {
     }
 
     $client_name = isset( $body['client_name'] ) ? sanitize_text_field( (string) $body['client_name'] ) : 'Unnamed MCP Client';
+    $client_name = mb_substr( $client_name, 0, 200 );
 
     global $wpdb;
     $inserted = $wpdb->insert( $this->table_clients, [
@@ -889,9 +898,35 @@ class Meow_MWAI_Labs_MCP_OAuth {
       return $this->oauth_error( 'invalid_client', 'Client authentication failed.', 401 );
     }
 
+    // A user who may no longer connect (demoted, deleted, or Editor Access turned off) got a
+    // new pair here every time, while each MCP call answered 401: the app refreshed forever.
+    if ( !$this->user_can_authorize( (int) $row->user_id ) ) {
+      if ( $this->logging ) {
+        error_log( '[AI Engine MCP OAuth] ❌ Refresh rejected for token ' . $marker
+          . ': user ' . (int) $row->user_id . ' may no longer connect to this site.' );
+      }
+      return $this->oauth_error( 'invalid_grant', 'This user can no longer connect to this site.', 400 );
+    }
+
     // Refresh-token rotation (OAuth 2.1 best practice): the old refresh token is
     // spent, but the access token issued with it is NOT. See TOKEN_ROTATED.
-    $wpdb->update( $this->table_tokens, [ 'revoked' => self::TOKEN_ROTATED ], [ 'id' => $row->id ] );
+    // Never over a revoked row: a Revoke that landed between the read above and this write
+    // was undone by it (the old access token worked again) and a new pair was issued. The row
+    // is read again for the same reason, and for its level, which Read-only may have changed.
+    $wpdb->query( $wpdb->prepare(
+      "UPDATE {$this->table_tokens} SET revoked = %d WHERE id = %d AND revoked <> %d",
+      self::TOKEN_ROTATED,
+      $row->id,
+      self::TOKEN_REVOKED
+    ) );
+    $fresh = $wpdb->get_row( $wpdb->prepare( "SELECT revoked, scope FROM {$this->table_tokens} WHERE id = %d", $row->id ) );
+    if ( !$fresh || (int) $fresh->revoked === self::TOKEN_REVOKED ) {
+      if ( $this->logging ) {
+        error_log( '[AI Engine MCP OAuth] ❌ Refresh rejected for token ' . $marker . ': the connection was revoked meanwhile.' );
+      }
+      return $this->oauth_error( 'invalid_grant', 'Refresh token is invalid or revoked.', 400 );
+    }
+    $row->scope = $fresh->scope;
 
     if ( $this->logging ) {
       error_log( '[AI Engine MCP OAuth] ✅ Refresh accepted for token ' . $marker
@@ -1275,6 +1310,21 @@ class Meow_MWAI_Labs_MCP_OAuth {
        WHERE t.id IS NULL AND c.created < %s",
       gmdate( 'Y-m-d H:i:s', time() - 30 * DAY_IN_SECONDS )
     ) );
+    // And never more than 500 of them: registration needs no sign-in, so a script calling it
+    // in a loop filled the table for a month. The newest are kept, those waiting for consent.
+    $oldest_kept = $wpdb->get_var(
+      "SELECT c.id FROM {$this->table_clients} c
+       LEFT JOIN {$this->table_tokens} t ON t.client_id = c.client_id
+       WHERE t.id IS NULL ORDER BY c.id DESC LIMIT 1 OFFSET 499"
+    );
+    if ( $oldest_kept ) {
+      $wpdb->query( $wpdb->prepare(
+        "DELETE c FROM {$this->table_clients} c
+         LEFT JOIN {$this->table_tokens} t ON t.client_id = c.client_id
+         WHERE t.id IS NULL AND c.id < %d",
+        $oldest_kept
+      ) );
+    }
   }
 
   /**

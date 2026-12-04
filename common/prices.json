@@ -1,5 +1,5 @@
 {
-    "updated": "2026-12-01T02:28:00+00:00",
+    "updated": "2026-12-02T01:17:52+00:00",
     "plugins": {
         "ai-engine": {
             "name": "AI Engine Pro",
@@ -105,6 +105,13 @@
             "monthly": 0.75,
             "currency": "USD",
             "url": "https://meowapps.com/products/mwai-quick-actions/"
+        },
+        "mwai-sakana": {
+            "name": "Sakana AI",
+            "from": 9,
+            "monthly": 0.75,
+            "currency": "USD",
+            "url": "https://meowapps.com/products/sakana-ai/"
         },
         "mwai-user-memory": {
             "name": "User Memory",

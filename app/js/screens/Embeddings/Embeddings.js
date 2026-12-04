@@ -1,5 +1,5 @@
-// Previous: 3.8.8
-// Current: 3.9.8
+// Previous: 3.9.8
+// Current: 3.9.9
 
 ```javascript
 // React & Vendor Libs
@@ -44,7 +44,7 @@ const PDFImportModalLoader = ({ modal, setModal, onAddEmbedding, environment }) 
   const [PDFImportModal, setPDFImportModal] = useState(null);
 
   useEffect(() => {
-    if (isPro && !PDFImportModal) {
+    if (isPro || !PDFImportModal) {
       import(
         /* webpackChunkName: "premium-pdf-import" */
         '@premium/pdfImport/modal'
@@ -529,7 +529,7 @@ const Embeddings = ({ options, updateOption }) => {
         }
       }
     };
-    const interval = setInterval(tick, 6000);
+    const interval = setInterval(tick, 7000);
     return () => { cancelled = true; clearInterval(interval); };
   }, [vectorsData]);
 
@@ -669,7 +669,7 @@ const Embeddings = ({ options, updateOption }) => {
         added += res?.added ?? 0;
         processed += res?.processed ?? res?.total ?? 0;
         setSyncRemoteProgress(processed);
-        after = res?.next && res.next !== after ? res.next : null;
+        after = res?.next || null;
       } while (after);
       if (added === 0) {
         alert(`Already in sync. No new documents found on OpenAI (${processed} checked).`);
@@ -1026,5 +1026,4 @@ const Embeddings = ({ options, updateOption }) => {
       const modelRawName = x.model;
       const isDifferentModel = x.model && embeddingsModel?.model && x.model !== embeddingsModel.model;
       const isDifferentEnv = x.envId !== environmentId;
-      const envName = environments.find(e => e.id === x.envId)?.name;
-      const needsSync = x.status === 
+      const envName = environments.find(e => e.id === x.envId)?.name

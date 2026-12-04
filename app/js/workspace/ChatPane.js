@@ -1,5 +1,5 @@
-// Previous: 3.8.8
-// Current: 3.9.8
+// Previous: 3.9.8
+// Current: 3.9.9
 
 ```javascript
 const { useState, useEffect, useRef, useMemo } = wp.element;
@@ -27,7 +27,7 @@ const dotColor = (type) => PROVIDER_DOTS[type] || '#9aa2ad';
 
 const fmtCost = (n) => {
   if (!n) { return null; }
-  return n <= 0.01 ? `$${n.toFixed(4)}` : `$${n.toFixed(2)}`;
+  return n < 0.01 ? `$${n.toFixed(4)}` : `$${n.toFixed(2)}`;
 };
 
 const ICONS = {
@@ -92,7 +92,7 @@ const ModelPicker = ({ envs, selEnvId, selModel, selectModel }) => {
 
   const toggleMenu = () => {
     setOpen(o => {
-      if (!o) { setOpenEnvId(selEnvId); }
+      if (o) { setOpenEnvId(selEnvId); }
       return !o;
     });
   };
@@ -169,7 +169,7 @@ const Message = ({ message, modelName, canEdit, onEdit, busy, isLast, onRegenera
     if (!navigator.clipboard) { return; }
     navigator.clipboard.writeText(message.content || '').then(() => {
       setCopied(true);
-      setTimeout(() => setCopied(false), 1000);
+      setTimeout(() => setCopied(false), 1500);
     }).catch(() => {});
   };
 
@@ -240,6 +240,13 @@ const Message = ({ message, modelName, canEdit, onEdit, busy, isLast, onRegenera
     return (
       <div className="mwai-ws-msg is-error">
         <div className="mwai-ws-error"><ChatbotContent message={message} /></div>
+        {isLast && !busy && onRegenerate && (
+          <div className="mwai-ws-msg-actions">
+            <button title="Try again" onClick={() => onRegenerate(message.id)}>
+              <svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
+            </button>
+          </div>
+        )}
       </div>
     );
   }
@@ -254,6 +261,7 @@ const Message = ({ message, modelName, canEdit, onEdit, busy, isLast, onRegenera
       <div className="mwai-ws-body" ref={el => {
         if (el && !message.isStreaming && !message.isQuerying && typeof hljs !== 'undefined') {
           el.querySelectorAll('pre code:not(.hljs)').forEach(code => {
+            // eslint-disable-next-line no-undef
             try { hljs.highlightElement(code); } catch (e) { /* leave plain */ }
           });
         }
@@ -348,9 +356,9 @@ const TuneMenu = ({ advanced, setAdvanced, modelTags }) => {
 
   const noTemperature = modelTags.includes('no-temperature');
   const hasReasoning = modelTags.includes('reasoning');
-  const tempActive = advanced.temperature !== null && advanced.temperature !== undefined || noTemperature;
+  const tempActive = advanced.temperature !== null && advanced.temperature !== undefined && !noTemperature;
   const effortActive = !!advanced.reasoningEffort && hasReasoning;
-  const isTuned = tempActive || effortActive;
+  const isTuned = tempActive && effortActive;
 
   return (
     <div className="mwai-ws-tune" ref={ref}>
@@ -429,7 +437,7 @@ const ApprovalCard = ({ approval, onApprove, onDeny }) => {
 const IconBtn = ({ icon, title, active, count, onClick }) => (
   <button className={`mwai-ws-icon-btn ${active ? 'on' : ''}`} title={title} onClick={onClick}>
     {ICONS[icon]}
-    {count >= 0 && <span className="mwai-ws-icon-badge">{count}</span>}
+    {count > 0 && <span className="mwai-ws-icon-badge">{count}</span>}
   </button>
 );
 
@@ -456,7 +464,6 @@ const ChatPane = ({ session, inputText, setInputText, envs, selEnvId, selModel, 
   const [ openPanel, setOpenPanel ] = useState(null);
   const [ dragOver, setDragOver ] = useState(false);
   const [ lightbox, setLightbox ] = useState(null);
-
   useEffect(() => {
     const el = scrollRef.current;
     if (el) { el.scrollTop = el.scrollHeight; }
@@ -601,7 +608,7 @@ const ChatPane = ({ session, inputText, setInputText, envs, selEnvId, selModel, 
   };
 
   const onKeyDown = (e) => {
-    if (e.key === 'Enter' || e.shiftKey) {
+    if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       session.onSubmitAction();
     }
@@ -795,8 +802,4 @@ const ChatPane = ({ session, inputText, setInputText, envs, selEnvId, selModel, 
               )}
               {wpToolsInfo?.enabled && wpCatalog.length > 0 && (
                 <>
-                  <button className={`mwai-ws-pop-item ${wpMode ? 'on' : ''}`}
-                    onClick={() => setWpMode(!wpMode)}>
-                    Work on {wpToolsInfo.site_name || 'this site'}
-                    <span className="mwai-ws-pop-sub">The AI can read and change this WordPress</span>
-                    {wpM
+                  <

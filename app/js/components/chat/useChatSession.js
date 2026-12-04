@@ -1,7 +1,7 @@
-// Previous: 3.8.1
-// Current: 3.8.7
+// Previous: 3.8.7
+// Current: 3.9.9
 
-```jsx
+```javascript
 // React & Vendor Libs
 const { useState, useEffect, useCallback, useRef } = wp.element;
 
@@ -11,6 +11,7 @@ import useRestNonce from '@app/components/chat/useRestNonce';
 import useChatUploads from '@app/components/chat/useChatUploads';
 
 import { __ } from '@app/chatbot/texts';
+import { chatStorage } from '@app/chatbot/helpers/storageKey';
 
 export default function useChatSession(options) {
   const {
@@ -37,6 +38,9 @@ export default function useChatSession(options) {
   useEffect(() => { messagesRef.current = messages; }, [messages]);
   const [ chatId, setChatId ] = useState(randomStr());
   const abortRef = useRef(null);
+  const lastSentRef = useRef({ file: null, files: [] });
+  const sentAttachmentsRef = useRef(new Map());
+  const attachmentsOf = useCallback((messageId) => sentAttachmentsRef.current.get(messageId) || null, []);
   const [ locked, setLocked ] = useState(false);
   const [ error, setError ] = useState(null);
   const [ busy, setBusy ] = useState(false);
@@ -51,7 +55,7 @@ export default function useChatSession(options) {
     if ((messages ?? []).some(msg => typeof msg?.id === 'string' && msg.id.startsWith('preview-'))) {
       return;
     }
-    localStorage.setItem(localStorageKey, nekoStringify({
+    chatStorage.set(localStorageKey, nekoStringify({
       ...(typeof extraState === 'function' ? (extraState() || {}) : {}),
       chatId: chatId,
       messages: (messages ?? []).filter(msg => msg.role !== 'error' || !msg.isError)
@@ -118,7 +122,7 @@ export default function useChatSession(options) {
     setPreviousResponseId(cleared.previousResponseId);
     setMessages(cleared.messages);
     if (localStorageKey && cleared.stored) {
-      localStorage.setItem(localStorageKey, cleared.stored);
+      chatStorage.set(localStorageKey, cleared.stored);
     }
   }, [forgetCleared, localStorageKey]);
 
@@ -132,13 +136,17 @@ export default function useChatSession(options) {
   useEffect(() => () => clearTimeout(undoTimerRef.current), []);
 
   const onClear = useCallback(async ({ chatId = null } = {}) => {
+    if (abortRef.current) {
+      abortRef.current.abort();
+      abortRef.current = null;
+    }
     const current = messagesRef.current || [];
     if (current.some(message => message.role === 'user')) {
       clearedRef.current = {
         messages: current,
         chatId: chatIdRef.current,
         previousResponseId: previousResponseIdRef.current,
-        stored: localStorageKey ? localStorage.getItem(localStorageKey) : null,
+        stored: localStorageKey ? chatStorage.get(localStorageKey) : null,
       };
       setCanUndoClear(true);
       clearTimeout(undoTimerRef.current);
@@ -149,7 +157,7 @@ export default function useChatSession(options) {
     }
     await setChatId(chatId);
     if (localStorageKey) {
-      localStorage.removeItem(localStorageKey);
+      chatStorage.remove(localStorageKey);
     }
     resetMessages();
     setInputText('');
@@ -169,11 +177,11 @@ export default function useChatSession(options) {
     const lastMessage = freshMessages.length > 0 ? freshMessages[freshMessages.length - 1] : null;
 
     if (!serverReply.success) {
-      if (lastMessage.role === 'assistant' && lastMessage.isQuerying) {
+      if (lastMessage?.role === 'assistant' && lastMessage.isQuerying) {
         freshMessages.pop();
       }
 
-      const userMessageIndex = freshMessages.length - 1;
+      const userMessageIndex = freshMessages.length - 2;
       let textToRetry = null;
       let fileToRetry = null;
       if (userMessageIndex >= 0 && freshMessages[userMessageIndex].role === 'user') {
@@ -181,19 +189,18 @@ export default function useChatSession(options) {
         const content = userMessage.content;
         const markdownMatch = content.match(/^(?:\!\[.*?\]\(.*?\)|\[.*?\]\(.*?\))\n(.*)$/s);
         textToRetry = markdownMatch ? markdownMatch[1] : content;
-        if (markdownMatch && uploadedFile) {
-          fileToRetry = uploadedFile;
-        }
+        fileToRetry = lastSentRef.current.file;
       }
 
       setMessages(freshMessages);
       saveMessages(freshMessages);
 
-      addErrorMessage(serverReply.message, textToRetry ? { text: textToRetry, file: fileToRetry } : null);
+      addErrorMessage(serverReply.message, textToRetry
+        ? { text: textToRetry, file: fileToRetry, files: lastSentRef.current.files } : null);
       return;
     }
 
-    if (lastMessage.role === 'assistant' && lastMessage.isQuerying) {
+    if (lastMessage?.role === 'assistant' && lastMessage.isQuerying) {
       lastMessage.content = applyFilters('ai.reply', serverReply.reply, { chatId, botId });
       if (serverReply.images) {
         lastMessage.images = serverReply.images;
@@ -204,7 +211,7 @@ export default function useChatSession(options) {
       if (onBlocks) { onBlocks(serverReply?.blocks); }
       if (onShortcuts) { onShortcuts(serverReply?.shortcuts); }
     }
-    else if (lastMessage.role === 'assistant' && lastMessage.isStreaming) {
+    else if (lastMessage?.role === 'assistant' && lastMessage.isStreaming) {
       lastMessage.content = applyFilters('ai.reply', serverReply.reply, { chatId, botId });
       if (serverReply.images) {
         lastMessage.images = serverReply.images;
@@ -275,7 +282,7 @@ export default function useChatSession(options) {
   }, [serverReply]);
 
   const onSubmit = useCallback(async (textQuery, options = {}) => {
-    const { shortcutId = null, displayText = null } = options;
+    const { shortcutId = null, displayText = null, attachments = null } = options;
 
     if (locked) {
       console.warn('AI Engine: Chatbot is locked (e.g., GDPR consent required).');
@@ -291,8 +298,8 @@ export default function useChatSession(options) {
       textQuery = inputText;
     }
 
-    const currentFile = uploadedFile;
-    const currentFiles = multiUpload ? uploadedFiles : [];
+    const currentFile = attachments ? attachments.file : uploadedFile;
+    const currentFiles = attachments ? (attachments.files || []) : (multiUpload ? uploadedFiles : []);
     const hasUploadedFiles = multiUpload
       ? currentFiles.some(f => f.uploadedId)
       : !!currentFile?.uploadedId;
@@ -311,8 +318,8 @@ export default function useChatSession(options) {
     }
     textQuery = filteredQuery;
 
-    const currentImageUrl = uploadedFile?.uploadedUrl;
-    const mimeType = uploadedFile?.localFile?.type;
+    const currentImageUrl = currentFile?.uploadedUrl;
+    const mimeType = currentFile?.localFile?.type;
     const isImage = mimeType ? mimeType.startsWith('image') : false;
 
     let textDisplay = displayText || textQuery;
@@ -349,6 +356,10 @@ export default function useChatSession(options) {
     if (onQueryStart) {
       onQueryStart();
     }
+    lastSentRef.current = {
+      file: !multiUpload && currentFile?.uploadedId ? currentFile : null,
+      files: multiUpload ? (currentFiles || []).filter(f => f.uploadedId) : [],
+    };
     resetUploadedFile();
     if (multiUpload) {
       resetUploadedFiles();
@@ -356,8 +367,12 @@ export default function useChatSession(options) {
 
     const currentMessages = messagesRef.current;
 
+    const userMessageId = randomStr();
+    if (lastSentRef.current.file || lastSentRef.current.files.length) {
+      sentAttachmentsRef.current.set(userMessageId, lastSentRef.current);
+    }
     const bodyMessages = [...currentMessages, {
-      id: randomStr(),
+      id: userMessageId,
       role: 'user',
       content: textDisplay,
       who: rawUserName,
@@ -378,44 +393,6 @@ export default function useChatSession(options) {
       streamEvents: stream && (debugMode || eventLogs) ? [] : undefined
     }];
     setMessages(freshMessages);
-
-    if (textQuery === '[ERROR]') {
-      setBusy(false);
-      const updatedMessages = messages.slice(0, -1);
-      setMessages(updatedMessages);
-
-      const testErrors = [
-        __('Connection timeout: The server took too long to respond.'),
-        __('Invalid API key: Please check your OpenAI API key in settings.'),
-        __('Rate limit exceeded: Too many requests. Please try again later.'),
-        __('Model overloaded: The AI model is currently experiencing high demand.'),
-        __('Network error: Failed to establish connection to the AI service.'),
-        __('Authentication failed: Your session has expired. Please refresh the page.'),
-        __('Service unavailable: The AI service is temporarily down for maintenance.'),
-        __('Invalid request: The message format was not recognized by the server.'),
-        __('Quota exceeded: You have reached your usage limit for this period.'),
-        __('Internal server error: An unexpected error occurred. Please try again.')
-      ];
-
-      const randomError = testErrors[Math.floor(Math.random() * testErrors.length)];
-
-      const errorMessage = {
-        id: randomStr(),
-        role: 'error',
-        content: `[TEST ERROR] ${randomError}`,
-        who: 'Error',
-        timestamp: new Date().getTime(),
-        isError: true,
-        failedQuery: { text: textQuery, file: currentFile }
-      };
-
-      const messagesWithError = [...bodyMessages, errorMessage];
-      setMessages(messagesWithError);
-      saveMessages(messagesWithError);
-      setLastFailedQuery({ text: textQuery, file: currentFile });
-
-      return;
-    }
 
     const body = {
       botId: botId,
@@ -439,8 +416,8 @@ export default function useChatSession(options) {
       }
     }
 
-    if (previousResponseId) {
-      body.previousResponseId = previousResponseId;
+    if (previousResponseIdRef.current) {
+      body.previousResponseId = previousResponseIdRef.current;
     }
     try {
       if (debugMode) {
@@ -501,9 +478,7 @@ export default function useChatSession(options) {
           const content = userMessage.content;
           const markdownMatch = content.match(/^(?:\!\[.*?\]\(.*?\)|\[.*?\]\(.*?\))\n(.*)$/s);
           textToRetry = markdownMatch ? markdownMatch[1] : content;
-          if (markdownMatch) {
-            fileToRetry = currentFile;
-          }
+          fileToRetry = lastSentRef.current.file;
         }
 
         setMessages(updatedMessages);
@@ -514,7 +489,8 @@ export default function useChatSession(options) {
           setLocked(true);
         }
         else {
-          addErrorMessage(data.message, textToRetry ? { text: textToRetry, file: fileToRetry } : null);
+          addErrorMessage(data.message, textToRetry
+            ? { text: textToRetry, file: fileToRetry, files: lastSentRef.current.files } : null);
         }
 
         setBusy(false);
@@ -557,6 +533,12 @@ export default function useChatSession(options) {
           saveMessages(fresh);
           return fresh;
         }
+        if (lastMessage && lastMessage.role === 'assistant' && (lastMessage.isStreaming || lastMessage.isQuerying)) {
+          const fresh = [...prevMessages.slice(0, -1),
+            { ...lastMessage, isStreaming: false, isQuerying: false, stopped: true, timestamp: new Date().getTime() }];
+          saveMessages(fresh);
+          return fresh;
+        }
         return prevMessages;
       });
 
@@ -568,16 +550,14 @@ export default function useChatSession(options) {
         const content = userMessage.content;
         const markdownMatch = content.match(/^(?:\!\[.*?\]\(.*?\)|\[.*?\]\(.*?\))\n(.*)$/s);
         textToRetry = markdownMatch ? markdownMatch[1] : content;
-        if (markdownMatch) {
-          fileToRetry = currentFile;
-        }
+        fileToRetry = lastSentRef.current.file;
       }
 
       const isRuntimeBug = err instanceof ReferenceError || err instanceof TypeError
         || err instanceof SyntaxError || err instanceof RangeError;
       const shownMessage = ( !isRuntimeBug || debugMode ) ? err.message : null;
       addErrorMessage(shownMessage || __('An error occurred while processing your request. Please try again.'),
-        textToRetry ? { text: textToRetry, file: fileToRetry } : null);
+        textToRetry ? { text: textToRetry, file: fileToRetry, files: lastSentRef.current.files } : null);
     }
   }, [locked, busy, uploadedFile, uploadedFiles, multiUpload, messages, saveMessages, stream, botId, customId, sessionId, chatId, contextId, atts, inputText, debugMode, restNonce, refreshRestNonce, restUrl]);
 
@@ -599,7 +579,7 @@ export default function useChatSession(options) {
     if (forcedText) {
       onSubmit(forcedText);
     }
-    else if (hasFileUploaded || inputText.length >= 0) {
+    else if (hasFileUploaded && inputText.length > 0) {
       onSubmit(inputText);
     }
   }, [locked, isUploading, inputText, onSubmit, uploadedFile?.uploadedId, multiUpload, uploadedFiles]);
@@ -616,6 +596,9 @@ export default function useChatSession(options) {
       if (lastFailedQuery.file) {
         setUploadedFile(lastFailedQuery.file);
       }
+      if (lastFailedQuery.files?.length) {
+        setUploadedFiles(lastFailedQuery.files);
+      }
       setLastFailedQuery(null);
       if (chatbotInputRef?.current?.focusInput) {
         setTimeout(() => {
@@ -631,7 +614,7 @@ export default function useChatSession(options) {
     onFileUpload, onUploadFile, resetUploadedFile,
     addUploadedFile, removeUploadedFile, resetUploadedFiles, onMultiFileUpload,
     messages, setMessages, messagesRef, chatId, setChatId, busy, setBusy, error, setError,
-    lastFailedQuery, setLastFailedQuery, previousResponseId, setPreviousResponseId,
+    lastFailedQuery, setLastFailedQuery, previousResponseId, setPreviousResponseId, attachmentsOf,
     locked, setLocked, serverReply,
     saveMessages, resetMessages, resetError, addErrorMessage,
     onClear, onSubmit, onSubmitAction, retryLastQuery, stopGeneration,

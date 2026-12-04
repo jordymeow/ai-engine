@@ -90,7 +90,7 @@ class Meow_MWAI_Modules_Discussions {
       }
       $userId = get_current_user_id();
       if ( !$userId ) {
-        return $this->create_rest_response( [ 'success' => false, 'message' => 'You need to be connected.' ], 200 );
+        return $this->create_rest_response( [ 'success' => false, 'code' => 'not_signed_in', 'message' => 'You need to be connected.' ], 200 );
       }
       $this->check_db();
       $chat = $this->wpdb->get_row(
@@ -1072,13 +1072,6 @@ class Meow_MWAI_Modules_Discussions {
     }
 
     if ( $this->db_check ) {
-      // TODO: Remove after 2026-10-15. Upgrade legacy TEXT (64KB) messages column to MEDIUMTEXT (16MB)
-      // so long conversations aren't truncated on insert.
-      $column_info = $this->wpdb->get_row( "SHOW COLUMNS FROM $this->table_chats WHERE Field = 'messages'" );
-      if ( $column_info && stripos( $column_info->Type, 'mediumtext' ) === false
-        && stripos( $column_info->Type, 'longtext' ) === false ) {
-        $this->wpdb->query( "ALTER TABLE $this->table_chats MODIFY COLUMN messages MEDIUMTEXT NOT NULL" );
-      }
       update_option( 'mwai_db_version_discussions', MWAI_VERSION, true );
     }
 

@@ -31,11 +31,12 @@ class Meow_MWAI_Labs_MCP_Approvals {
   private const POST_TOOLS = [ 'wp_update_post' => 'ID', 'wp_alter_post' => 'ID', 'wp_write_blocks' => 'ID',
     'wp_edit_blocks' => 'ID', 'wp_insert_block_pattern' => 'ID', 'wp_update_post_meta' => 'ID', 'wp_delete_post_meta' => 'ID',
     'wp_set_featured_image' => 'post_id', 'wp_add_post_terms' => 'ID', 'wp_delete_post' => 'ID',
-    'elementor_update_element' => 'post_id', 'elementor_replace_text' => 'post_id', 'elementor_insert_element' => 'post_id',
-    'elementor_delete_element' => 'post_id', 'wc_update_product' => 'id', 'wc_alter_product' => 'id', 'wc_delete_product' => 'id', 'wp_update_seo' => 'ID', 'acf_update_fields' => 'ID', 'wp_restore_revision' => 'ID', 'wp_edit_shortcodes' => 'ID' ];
+    'wp_builder_update_text' => 'post_id', 'wp_builder_replace_text' => 'post_id',
+    'wp_builder_update_settings' => 'post_id', 'wp_builder_insert_element' => 'post_id', 'wp_builder_move_element' => 'post_id',
+    'wp_builder_delete_element' => 'post_id', 'wc_update_product' => 'id', 'wc_alter_product' => 'id', 'wc_delete_product' => 'id', 'wp_update_seo' => 'ID', 'acf_update_fields' => 'ID', 'wp_restore_revision' => 'ID', 'wp_edit_shortcodes' => 'ID' ];
   // Always fine: a draft is not public, and neither are uploads, terms or editor notes until used.
   private const DRAFT_SAFE = [ 'wp_create_post', 'wc_create_product', 'wp_upload_media', 'wp_upload_request', 'wp_create_term',
-    'wp_create_note', 'wp_update_note', 'wp_delete_note', 'mwai_image', 'wp_preview_link' ];
+    'wp_create_note', 'wp_update_note', 'wp_delete_note', 'mwai_image', 'wp_preview_link', 'wp_builder_create_page' ];
   private const DRAFT_STATUSES = [ 'draft', 'pending', 'auto-draft' ];
 
   #region Settings
@@ -74,8 +75,13 @@ class Meow_MWAI_Labs_MCP_Approvals {
         }
       }
       // An upload is safe; making it the featured image of a live post is a change to that post.
-      if ( $tool === 'wp_upload_media' && !empty( $args['featured'] ) && !empty( $args['post_id'] ) && self::is_live( (int) $args['post_id'] ) ) {
-        return $live . 'Post #' . (int) $args['post_id'] . ' is live: upload the file without "featured", and let the owner set it.';
+      if ( $tool === 'wp_upload_media' && !empty( $args['featured'] ) ) {
+        $ids = self::post_ids( $args );
+        foreach ( $ids ?? [ 0 ] as $id ) {
+          if ( $ids === null || self::is_live( $id ) ) {
+            return $live . 'Post #' . $id . ' is live: upload the file without "featured", and let the owner set it.';
+          }
+        }
       }
       if ( $tool === 'wc_create_product' && !isset( $args['status'] ) ) {
         $args['status'] = 'draft';
@@ -89,7 +95,7 @@ class Meow_MWAI_Labs_MCP_Approvals {
         return $live . 'A whole job cannot be undone by an assistant here: undo one change at a time by its ID, or let the owner undo the job in the MCP tab.';
       }
       $row = is_numeric( $args['id'] ?? null ) ? Meow_MWAI_Labs_MCP_Undo::get( (int) $args['id'] ) : null;
-      if ( $row && in_array( $row['object_type'], [ 'post', 'meta', 'post_terms', 'elementor', 'wc_product' ], true )
+      if ( $row && in_array( $row['object_type'], [ 'post', 'meta', 'post_terms', 'elementor', 'beaver', 'breakdance', 'wc_product' ], true )
         && !self::is_live( (int) $row['object_id'] ) ) {
         return null;
       }
@@ -98,15 +104,16 @@ class Meow_MWAI_Labs_MCP_Approvals {
     if ( !isset( self::POST_TOOLS[ $tool ] ) ) {
       return $live . 'It would change the live site; ask the owner to do it.';
     }
-    $id = 0;
-    foreach ( [ self::POST_TOOLS[ $tool ], 'ID', 'post_id', 'id' ] as $key ) {
-      if ( !empty( $args[ $key ] ) && is_numeric( $args[ $key ] ) ) {
-        $id = (int) $args[ $key ];
-        break;
-      }
+    // Every post the call names must be a draft. Judging the first one found let a call name
+    // a draft under one key and a live post under another, the one the tool then read.
+    $ids = self::post_ids( $args );
+    if ( !$ids ) {
+      return $live . 'Name the post by its ID, a whole number. Nothing was changed.';
     }
-    if ( !$id || self::is_live( $id ) ) {
-      return $live . "Post #{$id} is " . ( $id && get_post( $id ) ? 'live' : 'not a draft' ) . '. Make a draft copy to work on, and let the owner publish it.';
+    foreach ( $ids as $id ) {
+      if ( self::is_live( $id ) ) {
+        return $live . "Post #{$id} is " . ( get_post( $id ) ? 'live' : 'not a draft' ) . '. Make a draft copy to work on, and let the owner publish it.';
+      }
     }
     $fields = $args['fields'] ?? [];
     $fields = is_string( $fields ) ? ( json_decode( $fields, true ) ?: [] ) : (array) $fields;
@@ -117,6 +124,24 @@ class Meow_MWAI_Labs_MCP_Approvals {
     return null;
   }
 
+  // The posts a call names, under any of the keys the tools read (ID, post_id, id). Null when
+  // one of them is not a whole number: "7abc" passes is_numeric()'s cousins nowhere, but a
+  // tool's intval() reads it as 7, so it is refused here.
+  private static function post_ids( array $args ): ?array {
+    $ids = [];
+    foreach ( [ 'ID', 'post_id', 'id' ] as $key ) {
+      if ( !isset( $args[ $key ] ) || $args[ $key ] === '' ) {
+        continue;
+      }
+      $value = $args[ $key ];
+      if ( !is_int( $value ) && !( is_string( $value ) && ctype_digit( $value ) ) ) {
+        return null;
+      }
+      $ids[] = (int) $value;
+    }
+    return array_values( array_unique( $ids ) );
+  }
+
   private static function is_live( int $id ): bool {
     $post = get_post( $id );
     return !$post || !in_array( $post->post_status, self::DRAFT_STATUSES, true );
@@ -124,18 +149,34 @@ class Meow_MWAI_Labs_MCP_Approvals {
   #endregion
 
   #region Approvals
+  // Whether this call is one of the listed site changes. The MCP server asks this too, next to
+  // its own reading of a tool's name: "wp_db_query" has no verb in its name, was taken for a
+  // read, and ran its writes with no approval and under Drafts Only.
+  public static function is_site_change( string $tool, array $args ): bool {
+    if ( !in_array( $tool, self::SITE_CHANGES, true ) ) {
+      return false;
+    }
+    // Reading the database changes nothing.
+    if ( $tool === 'wp_db_query' && preg_match( '/^\s*(select|show|describe|desc|explain)\b/i', (string) ( $args['query'] ?? $args['sql'] ?? '' ) ) ) {
+      return false;
+    }
+    return true;
+  }
+
   public static function needs_approval( string $tool, array $args ): bool {
     $level = self::level();
     if ( $level === 'off' ) {
       return false;
     }
     $gated = in_array( $tool, self::DELETES, true ) || (bool) preg_match( '/(^|_)delete(_|$)/', $tool );
+    // Moving a post to the trash by its status is a delete under another name.
+    if ( !$gated && $tool === 'wp_update_post' ) {
+      $fields = $args['fields'] ?? [];
+      $fields = is_string( $fields ) ? ( json_decode( $fields, true ) ?: [] ) : (array) $fields;
+      $gated = ( $fields['post_status'] ?? $args['post_status'] ?? null ) === 'trash';
+    }
     if ( !$gated && $level === 'site' ) {
-      $gated = in_array( $tool, self::SITE_CHANGES, true );
-      // Reading the database needs no approval.
-      if ( $tool === 'wp_db_query' && preg_match( '/^\s*(select|show|describe|desc|explain)\b/i', (string) ( $args['query'] ?? $args['sql'] ?? '' ) ) ) {
-        $gated = false;
-      }
+      $gated = self::is_site_change( $tool, $args );
     }
     // Editor notes are not content: deleting one is like deleting a sticky note.
     if ( $tool === 'wp_delete_note' ) {
@@ -152,7 +193,9 @@ class Meow_MWAI_Labs_MCP_Approvals {
       ksort( $value );
       return array_map( $sort, $value );
     };
-    return substr( md5( get_current_user_id() . '|' . $tool . '|' . wp_json_encode( $sort( $args ) ) ), 0, 16 );
+    // The whole hash: an approval is given to exactly this call. Sixteen characters of MD5
+    // left room to prepare a second call with the same key as an innocent one.
+    return hash( 'sha256', get_current_user_id() . '|' . $tool . '|' . wp_json_encode( $sort( $args ) ) );
   }
 
   private static function all(): array {

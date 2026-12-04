@@ -1,5 +1,5 @@
-// Previous: none
-// Current: 3.9.8
+// Previous: 3.9.8
+// Current: 3.9.9
 
 ```jsx
 // React & Vendor Libs
@@ -83,12 +83,12 @@ function MCPFleet() {
         {status.access == null && <NekoMessage variant="warning" style={{ marginBottom: 10 }}>
           {__( 'Its connection was revoked, so Run WP can no longer reach this site. Disconnect, then connect again.', 'ai-engine' )}
         </NekoMessage>}
-        {status.access != null && <NekoCheckbox label={__( 'Allow Run WP to make changes', 'ai-engine' )}
+        {status.access !== null && <NekoCheckbox label={__( 'Allow Run WP to make changes', 'ai-engine' )}
           description={status.mine
-            ? __( 'Off: it can only look. On: it can act as you on this site, within the approvals set in Access.', 'ai-engine' )
+            ? __( 'Off: it can only look. On: it can act as you on this site, and it then approves its own calls that wait for an approval in Access, in your place.', 'ai-engine' )
             : __( 'Only the person who connected this site can turn this on.', 'ai-engine' )}
           checked={status.access === 'full'} disabled={busy && ( !status.mine && status.access !== 'full' )}
-          onChange={( checked ) => run( 'access', { full: !!checked } )} />}
+          onChange={( checked ) => run( 'access', { full: !checked } )} />}
         <NekoButton className="danger" style={{ marginTop: 10 }} onClick={() => run( 'leave' )} disabled={busy}>
           {__( 'Disconnect from Run WP', 'ai-engine' )}
         </NekoButton>

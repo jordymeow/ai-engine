@@ -1019,9 +1019,13 @@ class Meow_MWAI_Modules_Chatbot {
           ];
         }
 
-        // Moderation
-        $moderationEnabled = $this->core->get_option( 'module_moderation' ) &&
-          $this->core->get_option( 'shortcode_chat_moderation' );
+        // Moderation. The setting is chatbot_moderation (the Moderation screen saves it); this read
+        // the old name, shortcode_chat_moderation, which nothing has set since June 2024, so the
+        // screen's tester flagged a message and the chatbot answered it anyway (HelpScout, 12-02).
+        // The old name still counts for a site that stored it before the rename.
+        $moderationEnabled = $this->core->get_option( 'module_moderation' ) && (
+          $this->core->get_option( 'chatbot_moderation' ) || $this->core->get_option( 'shortcode_chat_moderation' )
+        );
         if ( $moderationEnabled ) {
           global $mwai;
           $isFlagged = $mwai->moderationCheck( $query->get_message() );
@@ -1342,17 +1346,15 @@ class Meow_MWAI_Modules_Chatbot {
       'Start session to upload images' => __( 'Start session to upload images', 'ai-engine' ),
       'Usage limit exceeded' => __( 'Usage limit exceeded', 'ai-engine' ),
       'Connection failed' => __( 'Connection failed', 'ai-engine' ),
-      'Connection failed. Please check your network and try again.' => __( 'Connection failed. Please check your network and try again.', 'ai-engine' ),
+      'The voice connection could not start. Your network may be blocking it, as some school and office networks do: please try from another network.' => __( 'The voice connection could not start. Your network may be blocking it, as some school and office networks do: please try from another network.', 'ai-engine' ),
       'Connection lost. Reconnecting...' => __( 'Connection lost. Reconnecting...', 'ai-engine' ),
       'Connection lost while uploading image. Please try again.' => __( 'Connection lost while uploading image. Please try again.', 'ai-engine' ),
-      'Connection timeout: The server took too long to respond.' => __( 'Connection timeout: The server took too long to respond.', 'ai-engine' ),
       'Could not start realtime session.' => __( 'Could not start realtime session.', 'ai-engine' ),
       'An error occurred while starting the realtime session.' => __( 'An error occurred while starting the realtime session.', 'ai-engine' ),
       'An error occurred while processing your request. Please try again.' => __( 'An error occurred while processing your request. Please try again.', 'ai-engine' ),
       'An error occurred while committing the stats.' => __( 'An error occurred while committing the stats.', 'ai-engine' ),
       'An error occurred while committing the discussion.' => __( 'An error occurred while committing the discussion.', 'ai-engine' ),
       'An error occurred while executing the function.' => __( 'An error occurred while executing the function.', 'ai-engine' ),
-      'Authentication failed: Your session has expired. Please refresh the page.' => __( 'Authentication failed: Your session has expired. Please refresh the page.', 'ai-engine' ),
       'Error uploading image. Please try again.' => __( 'Error uploading image. Please try again.', 'ai-engine' ),
       'Failed to access microphone: ' => __( 'Failed to access microphone: ', 'ai-engine' ),
       'Failed to access microphone. Please ensure microphone permissions are granted and try again.' => __( 'Failed to access microphone. Please ensure microphone permissions are granted and try again.', 'ai-engine' ),
@@ -1361,17 +1363,9 @@ class Meow_MWAI_Modules_Chatbot {
       'Failed to send image. Please try again.' => __( 'Failed to send image. Please try again.', 'ai-engine' ),
       'Failed to upload image.' => __( 'Failed to upload image.', 'ai-engine' ),
       'Image file size must be less than 20MB.' => __( 'Image file size must be less than 20MB.', 'ai-engine' ),
-      'Internal server error: An unexpected error occurred. Please try again.' => __( 'Internal server error: An unexpected error occurred. Please try again.', 'ai-engine' ),
-      'Invalid API key: Please check your OpenAI API key in settings.' => __( 'Invalid API key: Please check your OpenAI API key in settings.', 'ai-engine' ),
-      'Invalid request: The message format was not recognized by the server.' => __( 'Invalid request: The message format was not recognized by the server.', 'ai-engine' ),
       'MediaDevices API not available. Please ensure you are using HTTPS and a modern browser.' => __( 'MediaDevices API not available. Please ensure you are using HTTPS and a modern browser.', 'ai-engine' ),
-      'Model overloaded: The AI model is currently experiencing high demand.' => __( 'Model overloaded: The AI model is currently experiencing high demand.', 'ai-engine' ),
-      'Network error: Failed to establish connection to the AI service.' => __( 'Network error: Failed to establish connection to the AI service.', 'ai-engine' ),
       'Please select an image file.' => __( 'Please select an image file.', 'ai-engine' ),
       'Please start a session before uploading images.' => __( 'Please start a session before uploading images.', 'ai-engine' ),
-      'Quota exceeded: You have reached your usage limit for this period.' => __( 'Quota exceeded: You have reached your usage limit for this period.', 'ai-engine' ),
-      'Rate limit exceeded: Too many requests. Please try again later.' => __( 'Rate limit exceeded: Too many requests. Please try again later.', 'ai-engine' ),
-      'Service unavailable: The AI service is temporarily down for maintenance.' => __( 'Service unavailable: The AI service is temporarily down for maintenance.', 'ai-engine' ),
     ];
     return apply_filters( 'mwai_chatbot_texts', $texts );
   }

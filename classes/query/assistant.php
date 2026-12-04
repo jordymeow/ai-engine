@@ -106,6 +106,11 @@ class Meow_MWAI_Query_Assistant extends Meow_MWAI_Query_Base implements JsonSeri
   }
 
   public function setThreadId( string $threadId ): void {
+    // It ends up in the address of a request to OpenAI and can come from the chat request:
+    // only what an id is made of is kept (same reason as openai_video_id() in rest.php).
+    if ( !preg_match( '/^[A-Za-z0-9_-]{1,200}$/', $threadId ) ) {
+      return;
+    }
     $this->threadId = $threadId;
   }
 

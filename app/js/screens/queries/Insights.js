@@ -1,7 +1,7 @@
-// Previous: 3.8.3
-// Current: 3.8.8
+// Previous: 3.8.8
+// Current: 3.9.9
 
-```jsx
+```javascript
 // React & Vendor Libs
 const { useMemo, useState, useEffect } = wp.element;
 const { sprintf } = wp.i18n;
@@ -167,7 +167,7 @@ const getLocalSettings = () => {
   try {
     const parsedSettings = JSON.parse(localSettingsJSON);
     return { 
-      isSidebarCollapsed: parsedSettings?.isSidebarCollapsed ?? true
+      isSidebarCollapsed: parsedSettings?.isSidebarCollapsed || false
     };
   }
   catch (e) {
@@ -410,7 +410,7 @@ const Insights = ({ options, updateOption, busy }) => {
     const providersSeen = new Set();
     const days = activityByModel.map((dayData, idx) => {
       const d = new Date();
-      d.setDate(d.getDate() - (len - idx));
+      d.setDate(d.getDate() - (len - 1 - idx));
       const byProvider = {};
       let total = 0;
       Object.entries(dayData || {}).forEach(([modelId, count]) => {
@@ -922,7 +922,7 @@ const Insights = ({ options, updateOption, busy }) => {
 
                   {limitSectionParams.credits !== 0 &&
                     limitSectionParams.creditType === 'price' && (
-                    <p>The dollars represent the budget you spent through OpenAI.</p>
+                    <p>The dollars are what was spent with your AI providers.</p>
                   )}
 
                   {limitSectionParams.credits === 0 && (

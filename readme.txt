@@ -5,7 +5,7 @@ Donate link: https://www.patreon.com/meowapps
 Requires at least: 6.0
 Tested up to: 7.1
 Requires PHP: 8.1
-Stable tag: 3.9.8
+Stable tag: 3.9.9
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -69,7 +69,8 @@ Your agent can also add [Today WP](https://todaywp.com/?ref=ai-engine), a read-o
 **What AI Agents Can Do:**
 
 * Create and edit posts, one block at a time
-* Edit pages built with Breakdance, Divi, Avada, WPBakery or SiteOrigin (Elementor and Beaver Builder with Pro)
+* Edit pages built with Divi, Avada, WPBakery, SiteOrigin, Bricks, Breakdance or Oxygen, the last three through the builder's own AI tools
+* Pages made with a page builder are protected: a tool that would overwrite their layout is refused, and your assistant is told which tool to use
 * Manage menus, CSS, site styles, and block theme headers, footers and templates
 * Write SEO titles and descriptions in Yoast SEO, Rank Math, All in One SEO, SEOPress, The SEO Framework or Slim SEO
 * Fill in Advanced Custom Fields (ACF)
@@ -127,7 +128,7 @@ A [PHP API](https://ai.thehiddendocs.com/php-functions/), a [REST API](https://a
 * **Editor Assistant**: An AI sidebar in the post editor that can read, rewrite, insert, and rearrange your content blocks through chained function calls.
 * **Realtime Audio**: Voice-based conversations on OpenAI's GA Realtime API, with the latest voice reasoning capabilities.
 * **Statistics & Usage Control**: Track usage, set limits per role, and monitor costs.
-* **Extra MCP Tools**: Adds plugin, theme, database, WooCommerce (with Subscriptions), Elementor, Beaver Builder, Polylang and WPML management to the MCP server.
+* **Extra MCP Tools**: Adds plugin, theme, database, WooCommerce (with Subscriptions), Polylang and WPML management to the MCP server, and one set of tools to edit pages made with Elementor, Divi, WPBakery, Avada, Flatsome or Beaver Builder (texts, settings, adding, moving and removing elements, new pages).
 * **Models API**: Let coding agents and OpenAI-compatible apps use your site's AI models with one key, with usage tracked in Insights.
 * **Priority Support**: Get faster help from the Meow Apps team.
 
@@ -241,6 +242,23 @@ Start with the [Basics guide](https://ai.thehiddendocs.com/basics/) for installa
 Report security vulnerabilities through the [Patchstack Vulnerability Disclosure Program](https://patchstack.com/database/vdp/9e5fbbbc-964a-4204-8bc0-198f21284efd).
 
 == Changelog ==
+
+= 3.9.9 (2026/12/04) =
+* Fix: Security: On multisite, the MCP database, plugin and theme tools are for super admins only.
+* Fix: Security: Video IDs are validated before they are used in a request to OpenAI (thanks Ankesh Singh).
+* Fix: Security: Chatbot moderation works again, flagged messages were still answered (thanks Matti).
+* Fix: Security: Stricter MCP approvals, Drafts Only, connection revoking and upload links; abilities that run PHP are never passed on; the Advisor widget is for administrators only.
+* Add: One MCP tool set to edit pages of every page builder, the builders' own AI tools (Bricks, Breakdance, Oxygen, SiteOrigin), and guides for assistants.
+* Update: The Elementor and Beaver Builder MCP tools are replaced by the new page builder set.
+* Add: Prices for Gemini 4 and other new Google models.
+* Update: Usage limits count messages, not the internal steps of a message, follow the site's timezone, and no longer count MCP calls.
+* Update: OVHcloud models keep JSON mode when supported, and guard and translation models are no longer offered for chat.
+* Fix: Knowledge: refused deletes, failed syncs, duplicates when searching with a filter, and entries of deleted posts are handled correctly.
+* Fix: Workspace: failed messages can be retried, Try again resends the files, older conversations load on scroll, and switching chats no longer misfiles a reply.
+* Fix: Chatbot: dictation, keyboard access, Try again with attachments, cancelled replies, and browsers that block storage.
+* Fix: AI Forms no longer send hidden fields, and their output can be cleared when a field changes.
+* Fix: An OpenAI chat no longer stays broken after its uploaded file expired.
+* Fix: Transcriptions are logged again, and the Content Generator works after Stop.
 
 = 3.9.8 (2026/12/01) =
 * Add: MCP tools to see every pending update at once, update plugins, themes or all of them, and update WordPress itself.

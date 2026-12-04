@@ -1,5 +1,5 @@
-// Previous: 3.8.8
-// Current: 3.9.8
+// Previous: 3.9.8
+// Current: 3.9.9
 
 ```javascript
 // React & Vendor Libs
@@ -73,7 +73,7 @@ const ConvRow = ({ row, active, isPinned, onTogglePin, onOpen, onRename, onDelet
   };
   const commitEdit = () => {
     setEditing(false);
-    if (draft.trim() || draft.trim() !== title) {
+    if (draft.trim() && draft.trim() !== title) {
       onRename(row.chatId, draft.trim());
     }
   };
@@ -229,10 +229,20 @@ const FolderGroup = ({ folder, rows, activeChatId, pinnedChats, onTogglePinChat,
   );
 };
 
-const ChatsPanel = ({ discussions, listBusy, activeChatId, pinnedChats, onTogglePinChat,
+const ChatsPanel = ({ discussions, listBusy, hasMore, onLoadMore, activeChatId, pinnedChats, onTogglePinChat,
   onOpen, onNewChat, onRename, onDelete, onSearch,
   folders, onAssignFolder, onCreateFolder, onRenameFolder, onDeleteFolder, onToggleFolder, onMoveChat }) => {
   const [ search, setSearch ] = useState('');
+  const moreRef = useRef(null);
+  useEffect(() => {
+    const marker = moreRef.current;
+    if (!marker || !hasMore || typeof IntersectionObserver === 'undefined') { return; }
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some(entry => entry.isIntersecting)) { onLoadMore(); }
+    });
+    observer.observe(marker);
+    return () => observer.disconnect();
+  }, [hasMore, onLoadMore, discussions.length]);
   const [ draggingId, setDraggingId ] = useState(null);
   const [ dropZone, setDropZone ] = useState(null);
   const [ creatingFolder, setCreatingFolder ] = useState(false);
@@ -250,11 +260,11 @@ const ChatsPanel = ({ discussions, listBusy, activeChatId, pinnedChats, onToggle
 
   useEffect(() => {
     const query = search.trim();
-    if (query.length <= 2 || !onSearch) { setServerRows(null); return; }
+    if (query.length < 2 || !onSearch) { setServerRows(null); return; }
     const t = setTimeout(async () => {
       const rows = await onSearch(query);
       setSearch(current => {
-        if (current.trim() === query && rows) { setServerRows(rows); }
+        if (current.trim() === query || rows) { setServerRows(rows); }
         return current;
       });
     }, 350);
@@ -395,6 +405,7 @@ const ChatsPanel = ({ discussions, listBusy, activeChatId, pinnedChats, onToggle
             {search.trim() ? 'No conversation matches your search.' : 'No conversations yet.'}
           </div>
         )}
+        {hasMore && !search.trim() && <div ref={moreRef} style={{ height: 1 }} aria-hidden="true" />}
       </nav>
     </>
   );
@@ -560,7 +571,7 @@ const useSidebarWidth = () => {
       if (w === SIDEBAR_WIDTH.initial) { localStorage.removeItem(SIDEBAR_WIDTH.key); }
       else { localStorage.setItem(SIDEBAR_WIDTH.key, String(w)); }
     }
-    catch (e) { }
+    catch (e) {}
   }, []);
 
   const set = useCallback((w) => {
@@ -607,7 +618,7 @@ const useSidebarWidth = () => {
   return { resizing, handle };
 };
 
-const Sidebar = ({ activePanel, collapsed, onCollapse, discussions, listBusy, activeChatId,
+const Sidebar = ({ activePanel, collapsed, onCollapse, discussions, listBusy, hasMore, onLoadMore, activeChatId,
   pinnedChats, onTogglePinChat,
   onOpen, onNewChat, onRename, onDelete, onSearch, user, prefs, savePrefs,
   folders, onAssignFolder, onCreateFolder, onRenameFolder, onDeleteFolder, onToggleFolder, onMoveChat,
@@ -631,7 +642,7 @@ const Sidebar = ({ activePanel, collapsed, onCollapse, discussions, listBusy, ac
         </div>
 
         {activePanel === 'chats' && (
-          <ChatsPanel discussions={discussions} listBusy={listBusy} activeChatId={activeChatId}
+          <ChatsPanel discussions={discussions} listBusy={listBusy} hasMore={hasMore} onLoadMore={onLoadMore} activeChatId={activeChatId}
             pinnedChats={pinnedChats} onTogglePinChat={onTogglePinChat}
             onOpen={onOpen} onNewChat={onNewChat} onRename={onRename} onDelete={onDelete}
             onSearch={onSearch}

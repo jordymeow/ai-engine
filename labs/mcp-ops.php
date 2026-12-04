@@ -217,6 +217,7 @@ class Meow_MWAI_Labs_MCP_Ops {
         'debug' => WP_DEBUG, 'debug_log' => (bool) WP_DEBUG_LOG, 'cron_disabled' => defined( 'DISABLE_WP_CRON' ) && DISABLE_WP_CRON,
         'object_cache' => wp_using_ext_object_cache(), 'theme' => get_stylesheet(), 'active_plugins' => count( (array) get_option( 'active_plugins', [] ) ),
         'https' => wp_is_using_https(), 'search_engines' => (bool) get_option( 'blog_public' ) ? 'allowed' : 'discouraged',
+        'page_builders' => Meow_MWAI_Labs_MCP_Builders::installed(),
       ];
     }
     if ( !$only || $only === 'errors' ) {

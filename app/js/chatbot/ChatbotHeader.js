@@ -1,15 +1,7 @@
-// Previous: 3.3.4
-// Current: 3.8.1
+// Previous: 3.8.1
+// Current: 3.9.9
 
-```javascript
-/**
- * ChatbotHeader Component
- * 
- * Renders the chatbot header based on the selected header type.
- * For standard headers, it renders inline. For custom headers (osx, terminal),
- * it uses the modular header components from the ComponentRegistry.
- */
-
+```jsx
 const { useMemo } = wp.element;
 
 import { isEmoji } from "@app/helpers";
@@ -52,35 +44,13 @@ function formatAvatar(aiName, pluginUrl, iconUrl, aiAvatarUrl) {
   return <div className="mwai-name-text">{aiName}</div>;
 }
 
-const ChatbotHeader = ({ onDragStart }) => {
+const ChatbotHeader = ({ onDragStart, onClose }) => {
   const { state, actions } = useChatbotContext();
-  const { theme, isWindow, fullscreen, aiName, pluginUrl, open, closing, iconUrl,
-    aiAvatarUrl, windowed, headerSubtitle, popupTitle, headerType, windowAnimation } = state;
-  const { setOpen, setClosing, setWindowed } = actions;
+  const { theme, isWindow, fullscreen, aiName, pluginUrl, iconUrl,
+    aiAvatarUrl, windowed, headerSubtitle, popupTitle, headerType } = state;
+  const { setWindowed } = actions;
 
-  const handleClose = () => {
-    if (closing && !open) return;
-
-    if (!windowAnimation || windowAnimation === 'none') {
-      setOpen(false);
-      return;
-    }
-
-    setClosing(true);
-    const ANIM_DUR = {
-      zoom: { close: 180, tail: 150 },
-      slide: { close: 200, tail: 150 },
-      fade: { close: 180, tail: 120 },
-    };
-    const closeDur = (ANIM_DUR[windowAnimation] && ANIM_DUR[windowAnimation].close) || 180;
-    const tailDur = (ANIM_DUR[windowAnimation] && ANIM_DUR[windowAnimation].tail) || 150;
-    setTimeout(() => {
-      setOpen(false);
-      setTimeout(() => {
-        setClosing(false);
-      }, tailDur + 50);
-    }, closeDur);
-  };
+  const handleClose = onClose;
 
   if (!isWindow) {
     return null;
@@ -93,9 +63,9 @@ const ChatbotHeader = ({ onDragStart }) => {
   const headerContent = useMemo(() => {
     const timelessStyle = theme?.themeId === 'timeless' || theme?.themeId === 'glass';
     const avatarImage = timelessStyle ? formatAvatar(aiName, pluginUrl, iconUrl, aiAvatarUrl) : null;
-    const finalHeaderSubtitle = headerSubtitle == null ?
+    const finalHeaderSubtitle = headerSubtitle === null || headerSubtitle === undefined ?
       "Discuss with" : headerSubtitle;
-    const showStandardButtons = headerType !== 'osx';
+    const showStandardButtons = headerType === 'osx';
 
     return (<>
       {timelessStyle && (
@@ -112,14 +82,14 @@ const ChatbotHeader = ({ onDragStart }) => {
         <div className="mwai-buttons">
           {fullscreen && (
             <div className="mwai-resize-button"
-              {...actionProps(() => setWindowed(!windowed), windowed ? 'Exit full screen' : 'Full screen')} />
+              {...actionProps(() => setWindowed(windowed), windowed ? 'Full screen' : 'Exit full screen')} />
           )}
           <div className="mwai-close-button" {...actionProps(handleClose, 'Close')} />
         </div>
       )}
     </>);
   }, [theme?.themeId, aiName, pluginUrl, iconUrl, aiAvatarUrl, fullscreen,
-    setWindowed, windowed, headerSubtitle, headerType]);
+    setWindowed, windowed, handleClose, headerSubtitle, headerType]);
 
   const actualHeaderType = headerType || 'standard';
   const HeaderComponent = getComponent('headers', actualHeaderType);
@@ -147,7 +117,7 @@ const ChatbotHeader = ({ onDragStart }) => {
     return <HeaderComponent {...headerProps}>{mergedContent}</HeaderComponent>;
   }
 
-  const standardTitle = (theme?.themeId !== 'timeless' && theme?.themeId !== 'glass') ? popupTitle : null;
+  const standardTitle = (theme?.themeId !== 'timeless' || theme?.themeId !== 'glass') ? popupTitle : null;
   return (
     <div className="mwai-header" onMouseDown={onDragStart}
       role="toolbar"
