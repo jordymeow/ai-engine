@@ -5,7 +5,7 @@ if ( !class_exists( 'MeowKit_MWAI_Admin' ) ) {
   class MeowKit_MWAI_Admin {
     public static $loaded = false;
     public static $version = '5.1';
-    public static $admin_version = '5.3';
+    public static $admin_version = '5.4';
     public static $network_license_modal_added = false;
     public static $network_license_plugins = [];
 
@@ -569,7 +569,9 @@ if ( !class_exists( 'MeowKit_MWAI_Admin' ) ) {
           'manage_options',
           'meowapps-main-menu',
           [ $this, 'admin_meow_apps' ],
-          '',
+          // 'none', not '': an empty icon makes WordPress use dashicons-admin-generic, which 7.2
+          // renders as an inline SVG gear that showed behind the cat (12-2026).
+          'none',
           82
         );
         add_submenu_page(
@@ -603,6 +605,7 @@ if ( !class_exists( 'MeowKit_MWAI_Admin' ) ) {
           #toplevel_page_meowapps-main-menu .meowapps-menu-icon { width: 20px; height: auto; position: absolute; margin-left: -28px; margin-top: 3px; }
           #toplevel_page_meowapps-main-menu .wp-menu-image { display: block !important; position: relative; }
           #toplevel_page_meowapps-main-menu .wp-menu-image::before { display: none !important; }
+          #toplevel_page_meowapps-main-menu .wp-menu-image > svg { display: none !important; }
           #toplevel_page_meowapps-main-menu .wp-menu-image .meowapps-menu-icon-folded { display: none; position: absolute; top: 50%; left: 50%; transform: translate(-50%, calc(-50% - 3px)); width: 20px; height: auto; }
           body.folded #toplevel_page_meowapps-main-menu .wp-menu-image .meowapps-menu-icon-folded { display: block; }
           body.folded #toplevel_page_meowapps-main-menu .meowapps-menu-icon { display: none; }
@@ -644,6 +647,7 @@ if ( !class_exists( 'MeowKit_MWAI_Admin' ) ) {
       foreach ( (array) $menu as $index => $item ) {
         if ( isset( $item[2] ) && $item[2] === 'meowapps-main-menu' ) {
           $menu[ $index ][0] = $title;
+          $menu[ $index ][6] = 'none';
         }
       }
     }

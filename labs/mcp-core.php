@@ -591,6 +591,31 @@ class Meow_MWAI_Labs_MCP_Core {
     return strlen( $value ) >= 12 ? self::SECRET_MASK . substr( $value, -4 ) : self::SECRET_MASK;
   }
 
+  // An unknown post type ("pagez") returned an empty list, and the assistant concluded the site
+  // had no pages. Returns the error to show, or null when every type exists.
+  private function unknown_post_type( $types ): ?string {
+    $unknown = array_diff( (array) $types, array_merge( get_post_types(), [ 'any' ] ) );
+    if ( empty( $unknown ) ) {
+      return null;
+    }
+    return 'Unknown post type "' . implode( '", "', $unknown ) . '". Valid: ' . implode( ', ', get_post_types( [ 'show_ui' => true ] ) ) . '.';
+  }
+
+  // The real path of an image inside the uploads folder, or null. realpath() resolves "../" and
+  // symlinks before the prefix check, so neither can step outside uploads.
+  public static function vision_upload_path( string $path ): ?string {
+    $base = realpath( wp_upload_dir( null, false )['basedir'] ?? '' );
+    $real = realpath( $path );
+    if ( !$base || !$real || !is_file( $real ) || strpos( $real, $base . DIRECTORY_SEPARATOR ) !== 0 ) {
+      return null;
+    }
+    $type = wp_check_filetype( $real );
+    if ( empty( $type['type'] ) || strpos( $type['type'], 'image/' ) !== 0 || $type['ext'] === 'svg' ) {
+      return null;
+    }
+    return $real;
+  }
+
   public static function contains_mask( $value ): bool {
     if ( is_array( $value ) ) {
       foreach ( $value as $v ) {
@@ -1366,13 +1391,13 @@ class Meow_MWAI_Labs_MCP_Core {
       /* -------- MWAI Vision / Image -------- */
       'mwai_vision' => [
         'name' => 'mwai_vision',
-        'description' => 'Analyze an image via AI Engine Vision.',
+        'description' => 'Describe or analyze an image with the site\'s vision model. Give url (any image URL), or path (an image file inside wp-content/uploads). Returns the model\'s answer as text.',
         'inputSchema' => [
           'type' => 'object',
           'properties' => [
-            'message' => [ 'type' => 'string' ],
-            'url' => [ 'type' => 'string' ],
-            'path' => [ 'type' => 'string' ],
+            'message' => [ 'type' => 'string', 'description' => 'What to ask about the image.' ],
+            'url' => [ 'type' => 'string', 'description' => 'URL of the image.' ],
+            'path' => [ 'type' => 'string', 'description' => 'Server path of an image inside wp-content/uploads. Other paths are refused.' ],
           ],
           'required' => [ 'message' ],
         ],
@@ -1388,7 +1413,7 @@ class Meow_MWAI_Labs_MCP_Core {
             'postId' => [ 'type' => 'integer', 'description' => 'Optional post ID to attach the image to.' ],
             'resolution' => [ 'type' => 'string', 'description' => 'Aspect ratio or size, like "16:9", "9:16" or "1536x1024" (the closest the model supports). Square by default.' ],
             'envId' => [ 'type' => 'string', 'description' => 'AI environment, by ID or name. Defaults to the site image environment.' ],
-            'model' => [ 'type' => 'string', 'description' => 'Image model, like "gpt-image-1.5". Defaults to the site image model.' ],
+            'model' => [ 'type' => 'string', 'description' => 'Image model, like "gpt-image-2". Defaults to the site image model.' ],
             'quality' => [ 'type' => 'string', 'description' => 'GPT Image quality: "low", "medium", "high" or "auto". Lower is cheaper.' ],
             'size' => [ 'type' => 'string', 'description' => 'Gemini image models only: "1K" (default), "2K", "4K", or "512px" for Gemini 3.1 Flash Image.' ],
             'filename' => [ 'type' => 'string', 'description' => 'File name, like "red-fox-at-dawn". Defaults to the title as a slug.' ],
@@ -1957,6 +1982,10 @@ class Meow_MWAI_Labs_MCP_Core {
         /* ===== Counts ===== */
       case 'wp_count_posts':
         $pt = sanitize_key( $a['post_type'] ?? 'post' );
+        if ( ( $unknown = $this->unknown_post_type( $pt ) ) !== null ) {
+          $r['error'] = [ 'code' => -32602, 'message' => $unknown ];
+          break;
+        }
         // wp_count_posts() returns strings for statuses that have rows and 0 for the others,
         // so the same field changed type between statuses. Numbers throughout.
         $obj = array_map( 'intval', (array) wp_count_posts( $pt ) );
@@ -2041,6 +2070,10 @@ class Meow_MWAI_Labs_MCP_Core {
         // "all", -1 or 0 used to clamp to a single post, so the model concluded the site had one.
         $limit = $a['limit'] ?? 10;
         $limit = is_numeric( $limit ) && (int) $limit > 0 ? (int) $limit : 500;
+        if ( ( $unknown = $this->unknown_post_type( $this->key_list( $a['post_type'] ?? 'post' ) ?: 'post' ) ) !== null ) {
+          $r['error'] = [ 'code' => -32602, 'message' => $unknown ];
+          break;
+        }
         $q = [
           'post_type' => $this->key_list( $a['post_type'] ?? 'post' ) ?: 'post',
           'post_status' => $this->key_list( $a['post_status'] ?? 'publish' ) ?: 'publish',
@@ -2186,6 +2219,7 @@ class Meow_MWAI_Labs_MCP_Core {
               $snapshot['meta'][ $key ] = array_map( 'maybe_unserialize', $value );
             }
           }
+          $snapshot['meta'] = $this->mask_secrets( $snapshot['meta'] );
         }
 
         // Include all taxonomies and their terms
@@ -2780,10 +2814,11 @@ class Meow_MWAI_Labs_MCP_Core {
         if ( $a['key'] ?? '' ) {
           $key = $this->raw_key( $a['key'] );
           $key = $this->legacy_meta_key( $pid, $key ) ?? $key;
-          $out = get_post_meta( $pid, $key, true );
+          $out = $this->mask_secrets( get_post_meta( $pid, $key, true ), (bool) preg_match( self::SECRET_NAME, $key ) );
         }
         else {
-          $out = get_post_meta( $pid );
+          // Keys are matched by name, as for options (payment tokens, API keys of form plugins...).
+          $out = $this->mask_secrets( get_post_meta( $pid ) );
         }
         $this->add_result_text( $r, wp_json_encode( $out, JSON_PRETTY_PRINT ) );
         break;
@@ -2799,6 +2834,12 @@ class Meow_MWAI_Labs_MCP_Core {
         $meta = $a['meta'] ?? null;
         if ( is_string( $meta ) ) {
           $meta = json_decode( $meta, true );
+        }
+
+        // A masked secret read back from wp_get_post_meta would overwrite the real one.
+        if ( $this->contains_mask( $meta ) || $this->contains_mask( $a['value'] ?? null ) ) {
+          $r['error'] = [ 'code' => -32602, 'message' => 'This value still contains a masked secret (' . self::SECRET_MASK . '). Send the real value, or leave this key out.' ];
+          break;
         }
 
         // update_post_meta() unslashes what it gets: wp_slash() keeps a "\" in a value (JSON, page
@@ -2895,8 +2936,13 @@ class Meow_MWAI_Labs_MCP_Core {
         if ( isset( $a['parent'] ) ) {
           $args['parent'] = intval( $a['parent'] );
         }
+        // get_terms() answers an unknown taxonomy with a WP_Error, which was iterated into rows of nulls.
+        if ( !taxonomy_exists( $tax ) ) {
+          $r['error'] = [ 'code' => -32602, 'message' => "Unknown taxonomy \"{$tax}\". Valid: " . implode( ', ', get_taxonomies( [ 'show_ui' => true ] ) ) . '.' ];
+          break;
+        }
         $out = [];
-        foreach ( get_terms( $args ) as $t ) {
+        foreach ( (array) get_terms( $args ) as $t ) {
           $out[] = [ 'term_id' => $t->term_id, 'name' => $t->name, 'slug' => $t->slug, 'count' => $t->count ];
         }
         $this->add_result_text( $r, wp_json_encode( $out, JSON_PRETTY_PRINT ) );
@@ -3223,10 +3269,20 @@ class Meow_MWAI_Labs_MCP_Core {
           $r['error'] = [ 'code' => -32603, 'message' => 'MWAI not found' ];
           break;
         }
+        // path is read from disk and sent to the AI provider. Any server path was accepted, so a
+        // read-level connection could have wp-config.php read out. Only an image in uploads now.
+        $path = null;
+        if ( !empty( $a['path'] ) && empty( $a['url'] ) ) {
+          $path = self::vision_upload_path( (string) $a['path'] );
+          if ( $path === null ) {
+            $r['error'] = [ 'code' => -32602, 'message' => 'path must be an image file inside the uploads folder (wp-content/uploads). For anything else, pass its url.' ];
+            break;
+          }
+        }
         $analysis = $mwai->simpleVisionQuery(
           $a['message'],
           $a['url'] ?? null,
-          $a['path'] ?? null,
+          $path,
           [ 'scope' => 'mcp' ]
         );
         $this->add_result_text( $r, is_string( $analysis ) ? $analysis : wp_json_encode( $analysis, JSON_PRETTY_PRINT ) );

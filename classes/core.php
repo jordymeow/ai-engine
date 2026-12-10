@@ -699,14 +699,22 @@ class Meow_MWAI_Core {
   * may read that attachment. Media ids are guessable, so without this check any logged-in user
   * could feed another user's private upload to the transcription or image edit routes.
   *
+  * With $allowOwnDraft, the user's own studio drafts (a generated image or video kept out of the
+  * Media Library, stored as mwai_image / mwai_video) are accepted too, and only theirs: without it,
+  * Image Studio could not edit an image it had just generated ("No image provided for editing").
+  *
   * @throws Exception Code 403 when the attachment exists but the user may not read it.
   */
-  public static function get_readable_attachment_path( $mediaId ) {
+  public static function get_readable_attachment_path( $mediaId, $allowOwnDraft = false ) {
     $mediaId = intval( $mediaId );
-    if ( $mediaId <= 0 || get_post_type( $mediaId ) !== 'attachment' ) {
+    $type = $mediaId > 0 ? get_post_type( $mediaId ) : false;
+    $isOwnDraft = $allowOwnDraft && in_array( $type, [ 'mwai_image', 'mwai_video' ], true )
+      && get_current_user_id() > 0
+      && (int) get_post_field( 'post_author', $mediaId ) === get_current_user_id();
+    if ( $type !== 'attachment' && !$isOwnDraft ) {
       throw new Exception( 'The media file cannot be found.' );
     }
-    if ( !current_user_can( 'read_post', $mediaId ) ) {
+    if ( !$isOwnDraft && !current_user_can( 'read_post', $mediaId ) ) {
       throw new Exception( 'You are not allowed to access this media file.', 403 );
     }
     $path = get_attached_file( $mediaId );
@@ -2088,20 +2096,6 @@ class Meow_MWAI_Core {
     }
     unset( $addon );
 
-    // SEO stats. Filled by SEO Engine when it is active; null otherwise. AI Engine knows
-    // nothing about SEO Engine's internals, exactly like the addons list above.
-    // Admin-only: this feeds the Modules tab, and the provider filter may run SQL, so it
-    // must never fire on guest-facing requests (get_option() rebuilds this payload often).
-    // Guard on wp_get_current_user, not current_user_can: the core is constructed while
-    // plugins load, before pluggable.php exists, and current_user_can calls into it.
-    $can_admin = function_exists( 'wp_get_current_user' ) && current_user_can( 'manage_options' );
-    $options['seo_stats'] = $can_admin ? apply_filters( 'mwai_seo_stats', null ) : null;
-    $options['seo_robots'] = $can_admin ? $this->get_ai_crawler_access() : null;
-    // WordPress's own page for SEO Engine, which offers Install (or Activate). Only for users
-    // who may install plugins; the dashboard falls back to the wordpress.org page otherwise.
-    $options['seo_install_url'] = $can_admin && current_user_can( 'install_plugins' )
-      ? self_admin_url( 'plugin-install.php?tab=plugin-information&plugin=seo-engine' ) : null;
-
     // Populate usage data from ai_usage to ai_models_usage for the frontend
     $ai_usage = $this->get_option( 'ai_usage', [] );
     $options['ai_models_usage'] = $ai_usage;
@@ -2487,6 +2481,29 @@ class Meow_MWAI_Core {
   public function is_partner_provider_enabled( $type ) {
     $constant = 'MWAI_' . strtoupper( $type );
     return (bool) apply_filters( "mwai_{$type}_enabled", defined( $constant ) && constant( $constant ) );
+  }
+
+  // The SEO figures of the dashboard (filled by SEO Engine through `mwai_seo_stats`, null
+  // otherwise), added only where AI Engine's own screens receive their settings. They were
+  // built inside get_all_options(), so every get_option() by an administrator, on any front
+  // or admin page, ran SEO Engine's statistics query again, up to 15 times per page
+  // (HelpScout, 2026-12-04, with a Query Monitor trace). Computed once per request.
+  public function with_seo_overview( array $options ): array {
+    static $seo = null;
+    if ( $seo === null ) {
+      // Guard on wp_get_current_user, not current_user_can alone: this can run while plugins
+      // load, before pluggable.php exists.
+      $can_admin = function_exists( 'wp_get_current_user' ) && current_user_can( 'manage_options' );
+      $seo = [
+        'seo_stats' => $can_admin ? apply_filters( 'mwai_seo_stats', null ) : null,
+        'seo_robots' => $can_admin ? $this->get_ai_crawler_access() : null,
+        // WordPress's own page for SEO Engine, which offers Install (or Activate). Only for users
+        // who may install plugins; the dashboard falls back to the wordpress.org page otherwise.
+        'seo_install_url' => $can_admin && current_user_can( 'install_plugins' )
+          ? self_admin_url( 'plugin-install.php?tab=plugin-information&plugin=seo-engine' ) : null,
+      ];
+    }
+    return array_merge( $options, $seo );
   }
 
   public function get_option( $option, $default = null ) {

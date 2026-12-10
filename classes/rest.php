@@ -559,7 +559,7 @@ class Meow_MWAI_Rest {
   public function rest_settings_list() {
     return $this->create_rest_response( [
       'success' => true,
-      'options' => $this->core->get_all_options()
+      'options' => $this->core->with_seo_overview( $this->core->get_all_options() )
     ], 200 );
   }
 
@@ -759,6 +759,9 @@ class Meow_MWAI_Rest {
       }
       $success = !!$options;
       $message = __( $success ? 'OK' : 'Could not update options.', 'ai-engine' );
+      if ( $success ) {
+        $options = $this->core->with_seo_overview( $options );
+      }
       return $this->create_rest_response( [ 'success' => $success, 'message' => $message, 'options' => $options ], 200 );
     }
     catch ( Exception $e ) {

@@ -153,10 +153,17 @@ class Meow_MWAI_API {
   }
 
   public function auth_via_bearer_token( $allow, $feature, $extra ) {
-    if ( !empty( $extra ) && !empty( $extra->get_header( 'Authorization' ) ) ) {
-      $token = $extra->get_header( 'Authorization' );
-      $token = str_replace( 'Bearer ', '', $token );
-      if ( $token === $this->bearer_token ) {
+    if ( !( $extra instanceof WP_REST_Request ) ) {
+      return $allow;
+    }
+    // Many Apache hosts keep the Authorization header away from WordPress (a rewritten
+    // .htaccess is enough), and the token then looked wrong. Read it the way MCP does.
+    require_once MWAI_PATH . '/labs/mcp-oauth.php';
+    $header = trim( Meow_MWAI_Labs_MCP_OAuth::authorization_header( $extra ) );
+    if ( $header !== '' ) {
+      // The token alone, without "Bearer ", has always been accepted too.
+      $token = preg_match( '#^Bearer\s+(.+)$#i', $header, $m ) ? trim( $m[1] ) : $header;
+      if ( hash_equals( (string) $this->bearer_token, $token ) ) {
         // We set the current user to the first admin.
         $admin = $this->core->get_admin_user();
         wp_set_current_user( $admin->ID, $admin->user_login );

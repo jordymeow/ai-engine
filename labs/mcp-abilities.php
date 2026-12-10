@@ -61,13 +61,15 @@ class Meow_MWAI_Labs_MCP_Abilities {
       if ( $builders_only && !self::is_builder_ability( $ability->get_name() ) ) {
         return false;
       }
-      // Never an ability that runs PHP it is given (Bricks has "bricks/execute-php"): AI Engine
-      // gives assistants curated tools, not a shell, whoever offers one.
-      if ( preg_match( '#/(execute|run|eval)-php$#', $ability->get_name() ) ) {
-        return false;
-      }
       $meta = $ability->get_meta();
       $mcp_public = $meta['mcp']['public'] ?? null;
+      // An ability that runs PHP it is given (Bricks' "bricks/execute-php", AI Godmode's
+      // "godmode/run-php") is a shell. AI Engine never ships one, and only passes another plugin's
+      // on when the owner chose both: Beast Mode on, and the ability marked mcp.public itself
+      // (John Pozadzides, 12-07). Exposed through show_in_rest alone, it stays out.
+      if ( preg_match( '#/(execute|run|eval)-php$#', $ability->get_name() ) ) {
+        return $mcp_public === true && self::beast_mode_on();
+      }
       if ( $mcp_public === false ) {
         return false;
       }
@@ -82,6 +84,11 @@ class Meow_MWAI_Labs_MCP_Abilities {
    * rest are run by name through a dispatcher. Its own list decides which, so an assistant is
    * not handed 170 tools. Null for a builder that has no such list.
    */
+  private static function beast_mode_on(): bool {
+    global $mwai_core;
+    return $mwai_core && $mwai_core->get_option( 'mcp_beast' ) && class_exists( 'MeowPro_MWAI_Core' );
+  }
+
   private static function own_tools_of( string $namespace ): ?array {
     if ( $namespace !== 'bricks' || !class_exists( '\Bricks\Abilities\Manager' ) ) {
       return null;

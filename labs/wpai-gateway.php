@@ -1,4 +1,5 @@
 <?php
+
 /**
  * WP AI Client Gateway — replaces the native provider classes in WP's
  * `AiClient::defaultRegistry()` with AI Engine-backed adapters, so every
@@ -9,14 +10,13 @@
  */
 
 class Meow_MWAI_Labs_WPAI_Gateway {
-
   /** Shared reference to AI Engine core (read-only for the model classes). */
   public static $core = null;
 
   public function __construct( $core ) {
     self::$core = $core;
 
-    if ( ! class_exists( '\\WordPress\\AiClient\\AiClient' ) ) {
+    if ( !class_exists( '\\WordPress\\AiClient\\AiClient' ) ) {
       return;
     }
 
@@ -28,19 +28,30 @@ class Meow_MWAI_Labs_WPAI_Gateway {
   }
 
   /** Mapping from AiClient provider id → AI Engine adapter class. */
-  const ADAPTERS = [
-    'anthropic'  => Meow_MWAI_Labs_WPAI_Gateway_Provider_Anthropic::class,
-    'openai'     => Meow_MWAI_Labs_WPAI_Gateway_Provider_OpenAI::class,
-    'google'     => Meow_MWAI_Labs_WPAI_Gateway_Provider_Google::class,
-    'mistral'    => Meow_MWAI_Labs_WPAI_Gateway_Provider_Mistral::class,
+  public const ADAPTERS = [
+    'anthropic' => Meow_MWAI_Labs_WPAI_Gateway_Provider_Anthropic::class,
+    'openai' => Meow_MWAI_Labs_WPAI_Gateway_Provider_OpenAI::class,
+    'google' => Meow_MWAI_Labs_WPAI_Gateway_Provider_Google::class,
+    'mistral' => Meow_MWAI_Labs_WPAI_Gateway_Provider_Mistral::class,
     'openrouter' => Meow_MWAI_Labs_WPAI_Gateway_Provider_OpenRouter::class,
     'perplexity' => Meow_MWAI_Labs_WPAI_Gateway_Provider_Perplexity::class,
-    'replicate'  => Meow_MWAI_Labs_WPAI_Gateway_Provider_Replicate::class,
-    'ollama'     => Meow_MWAI_Labs_WPAI_Gateway_Provider_Ollama::class,
-    'azure'      => Meow_MWAI_Labs_WPAI_Gateway_Provider_Azure::class,
+    'replicate' => Meow_MWAI_Labs_WPAI_Gateway_Provider_Replicate::class,
+    'ollama' => Meow_MWAI_Labs_WPAI_Gateway_Provider_Ollama::class,
+    'azure' => Meow_MWAI_Labs_WPAI_Gateway_Provider_Azure::class,
   ];
 
   public function register(): void {
+    // Only fully take over when the Connectors takeover is in managed mode. Otherwise, native
+    // provider plugins keep handling their own calls. Checked before loading anything: the model
+    // files need a matching WP AI Client, and with an older or newer one they failed to load on
+    // every request and logged it each time (Allen Pooley, 2026-12-07).
+    $managed = get_option( Meow_MWAI_Labs_WPAI_Connectors::OPTION_MODE, 'observe' ) === 'managed';
+    if ( !$managed ) {
+      return;
+    }
+    if ( !interface_exists( '\\WordPress\\AiClient\\Providers\\Models\\TextGeneration\\Contracts\\TextGenerationModelInterface' ) ) {
+      return;
+    }
     try {
       require_once __DIR__ . '/wpai-gateway-availability.php';
       require_once __DIR__ . '/wpai-gateway-directory.php';
@@ -49,13 +60,6 @@ class Meow_MWAI_Labs_WPAI_Gateway {
       require_once __DIR__ . '/wpai-gateway-providers.php';
 
       $registry = \WordPress\AiClient\AiClient::defaultRegistry();
-
-      // Only fully take over when the Connectors takeover is in managed mode.
-      // Otherwise, native provider plugins keep handling their own calls.
-      $managed = get_option( Meow_MWAI_Labs_WPAI_Connectors::OPTION_MODE, 'observe' ) === 'managed';
-      if ( ! $managed ) {
-        return;
-      }
 
       foreach ( self::ADAPTERS as $id => $adapter_class ) {
         $this->force_replace_provider( $registry, $id, $adapter_class );
@@ -78,7 +82,7 @@ class Meow_MWAI_Labs_WPAI_Gateway {
       // Scrub existing registration for this id (if any).
       if ( $registry->hasProvider( $id ) ) {
         foreach ( [ 'registeredIdsToClassNames', 'registeredClassNamesToIds', 'providerAuthenticationInstances' ] as $prop_name ) {
-          if ( ! $ref->hasProperty( $prop_name ) ) {
+          if ( !$ref->hasProperty( $prop_name ) ) {
             continue;
           }
           $prop = $ref->getProperty( $prop_name );
@@ -91,7 +95,7 @@ class Meow_MWAI_Labs_WPAI_Gateway {
             if ( $old_class ) {
               // Also drop reverse map entries for the old class.
               foreach ( [ 'registeredClassNamesToIds', 'providerAuthenticationInstances' ] as $rev ) {
-                if ( ! $ref->hasProperty( $rev ) ) {
+                if ( !$ref->hasProperty( $rev ) ) {
                   continue;
                 }
                 $rp = $ref->getProperty( $rev );

@@ -310,8 +310,32 @@ class Meow_MWAI_Labs_MCP_Site {
       if ( is_wp_error( $done ) || !$done ) {
         throw new Exception( "$label failed" . ( is_wp_error( $done ) ? ': ' . $done->get_error_message() : '.' ) );
       }
+      if ( isset( $op['position'] ) && in_array( $op['op'], [ 'add', 'update' ], true ) ) {
+        self::place_menu_item( $menu_id, $op['op'] === 'add' ? (int) $done : $item_id, (int) $op['position'] );
+      }
     }
     return $this->describe_menu( wp_get_nav_menu_object( $menu_id ) );
+  }
+
+  // WordPress stores the position as the item's menu_order as is: an item already there kept
+  // the same number, and the tie showed the moved item one place later (GitHub #13, 2026-12-05).
+  // The whole menu is renumbered 1..n with the item at the position asked.
+  private static function place_menu_item( int $menu_id, int $item_id, int $position ) {
+    global $wpdb;
+    $items = wp_get_nav_menu_items( $menu_id, [ 'post_status' => 'any' ] ) ?: [];
+    usort( $items, function ( $x, $y ) { return [ (int) $x->menu_order, (int) $x->ID ] <=> [ (int) $y->menu_order, (int) $y->ID ]; } );
+    $ids = array_values( array_diff( array_map( function ( $i ) { return (int) $i->ID; }, $items ), [ $item_id ] ) );
+    array_splice( $ids, max( 0, min( count( $ids ), $position - 1 ) ), 0, [ $item_id ] );
+    $orders = [];
+    foreach ( $items as $i ) {
+      $orders[ (int) $i->ID ] = (int) $i->menu_order;
+    }
+    foreach ( $ids as $n => $id ) {
+      if ( ( $orders[ $id ] ?? 0 ) !== $n + 1 ) {
+        $wpdb->update( $wpdb->posts, [ 'menu_order' => $n + 1 ], [ 'ID' => $id ] );
+        clean_post_cache( $id );
+      }
+    }
   }
 
   private function check_menu_op( array $op, string $label, int $menu_id ) {

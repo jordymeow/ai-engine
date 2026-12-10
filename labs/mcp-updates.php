@@ -90,6 +90,8 @@ class Meow_MWAI_Labs_MCP_Updates {
         'version' => $all[ $file ]['Version'],
         'update' => $info->new_version,
         'active' => is_plugin_active( $file ),
+        // False when the update cannot be downloaded, usually a Pro plugin without an active licence.
+        'package' => !empty( $info->package ),
       ];
     }
     $themes = [];
@@ -105,6 +107,7 @@ class Meow_MWAI_Labs_MCP_Updates {
         'version' => $theme->get( 'Version' ),
         'update' => $info['new_version'],
         'active' => get_stylesheet() === $slug || get_template() === $slug,
+        'package' => !empty( $info['package'] ),
       ];
     }
     return [

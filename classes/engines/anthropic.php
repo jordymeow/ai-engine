@@ -210,8 +210,9 @@ class Meow_MWAI_Engines_Anthropic extends Meow_MWAI_Engines_ChatML {
   }
 
   public function final_checks( Meow_MWAI_Query_Base $query ) {
-    // We skip this completely.
-    // maxMessages is handed in build_messages().
+    // The base checks are skipped (maxMessages is handled in build_messages()), except the swap
+    // of a model Anthropic has retired, which would otherwise fail every request.
+    $this->swap_retired_model( $query, $this->retrieve_model_info( $query->model ) );
   }
 
   /**

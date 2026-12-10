@@ -461,8 +461,10 @@ class Meow_MWAI_Reply implements JsonSerializable {
           }
 
           $url = $mwai_core->files->save_temp_image_from_b64( $choice['b64_json'], 'generated', $ttl, $target, $metadata );
+          // Callers never read a returned error: the image then came back empty and failed
+          // later as "Invalid URL scheme" (HelpScout, 2026-12-04). Saying why is the only fix.
           if ( is_wp_error( $url ) ) {
-            return $url;
+            throw new Exception( 'The image was generated, but it could not be saved on this site: ' . $url->get_error_message() );
           }
           $this->results[] = $url;
 

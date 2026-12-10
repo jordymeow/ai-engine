@@ -1684,6 +1684,11 @@ define( 'MWAI_ANTHROPIC_MODELS', [
   ],
   [
     'model' => 'claude-opus-4-5',
+    // Anthropic retires it that day (notice of 2026-11-23); from then on a request for it runs
+    // on Opus 5.5, which costs less. See Meow_MWAI_Engines_Core::swap_retired_model().
+    // TODO: Remove this model entry after 2027-07-22 (six months after the shutdown).
+    'shutdown' => '2027-01-22',
+    'replacement' => 'claude-opus-5-5',
     'name' => 'Claude Opus 4.5',
     'family' => 'claude-4',
     'features' => ['completion'],
@@ -1762,6 +1767,10 @@ define( 'MWAI_ANTHROPIC_MODELS', [
   ],
   [
     'model' => 'claude-sonnet-4-5-20250929',
+    // Anthropic retired it on 2026-11-30; a request for it runs on Sonnet 5.5, which costs less.
+    // TODO: Remove this model entry after 2027-05-30 (six months after the shutdown).
+    'shutdown' => '2026-11-30',
+    'replacement' => 'claude-sonnet-5-5',
     'name' => 'Claude Sonnet 4.5 (2025/09/29)',
     'family' => 'claude-4',
     'features' => ['completion'],
@@ -1781,6 +1790,10 @@ define( 'MWAI_ANTHROPIC_MODELS', [
   ],
   [
     'model' => 'claude-sonnet-4-5',
+    // Anthropic retired it on 2026-11-30; a request for it runs on Sonnet 5.5, which costs less.
+    // TODO: Remove this model entry after 2027-05-30 (six months after the shutdown).
+    'shutdown' => '2026-11-30',
+    'replacement' => 'claude-sonnet-5-5',
     'name' => 'Claude Sonnet 4.5',
     'family' => 'claude-4',
     'features' => ['completion'],

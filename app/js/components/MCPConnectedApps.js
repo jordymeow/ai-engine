@@ -1,7 +1,7 @@
-// Previous: 3.8.7
-// Current: 3.8.8
+// Previous: 3.8.8
+// Current: 4.0.0
 
-```javascript
+```jsx
 // React & Vendor Libs
 const { useState } = wp.element;
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -25,9 +25,10 @@ const toDate = ( iso ) => {
 const formatDate = ( iso ) => toDate( iso )?.toLocaleDateString( undefined, { year: 'numeric', month: 'short', day: 'numeric' } ) || null;
 const formatDateTime = ( iso ) => toDate( iso )?.toLocaleString() || '';
 
-function MCPConnectedApps({ busy, bearerActive, bare = false }) {
+function MCPConnectedApps({ busy, bearerActive, bearerHint = '', onTurnOffToken = null, bare = false }) {
   const queryClient = useQueryClient();
   const [ revoking, setRevoking ] = useState( null );
+  const [ tokenOff, setTokenOff ] = useState( false );
 
   const { data, isLoading, error, refetch, isRefetching } = useQuery( {
     queryKey: [ 'mcp-oauth-apps' ],
@@ -137,7 +138,29 @@ function MCPConnectedApps({ busy, bearerActive, bare = false }) {
       <NekoMessage variant="danger" style={{ marginBottom: 10 }}>{accessMutation.error.message}</NekoMessage>
     )}
     {body}
+    {bearerActive && onTurnOffToken && (
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 0', borderTop: '1px solid rgba(0,0,0,0.06)' }}>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{ fontSize: 13.5 }}>
+            Developer token
+            {bearerHint && <span style={{ fontSize: 11.5, marginLeft: 6, color: '#999' }}>{bearerHint}</span>}
+          </div>
+          <div style={{ fontSize: 11.5, color: '#999' }}>Scripts and apps set up with it connect without signing in.</div>
+        </div>
+        <NekoButton className="danger" small onClick={() => setTokenOff( true )}>Turn off</NekoButton>
+      </div>
+    )}
 
+    <NekoModal isOpen={tokenOff}
+      onRequestClose={() => setTokenOff( false )}
+      title="Turn off the developer token"
+      content={<p style={{ margin: 0 }}>Every script or app that uses it stops working at once. You can create a new token later in the Connect window.</p>}
+      okButton={{ label: 'Turn off', className: 'danger', onClick: () => {
+        setTokenOff( false );
+        onTurnOffToken();
+      } }}
+      cancelButton={{ onClick: () => setTokenOff( false ) }}
+    />
     <NekoModal isOpen={!!revoking}
       onRequestClose={() => setRevoking( null )}
       title="Revoke access"

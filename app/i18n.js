@@ -131,7 +131,7 @@ i18n.COMMON = {
   FORMS_HELP: __( 'Smart forms with conditional logic, AI-generated answers, and text or file inputs.', 'ai-engine' ),
   SEARCH: __( 'Search', 'ai-engine' ),
   SEARCH_HELP: __( 'Replace WordPress search with smarter keyword matching or true semantic search via embeddings.', 'ai-engine' ),
-  INSIGHTS_HELP: __( 'Query logs, usage charts by user and role, and per-role limits to keep costs in check.', 'ai-engine' ),
+  INSIGHTS_HELP: __( 'Query logs with each user\'s usage and cost, and limits for visitors, users and the whole site to keep costs in check.', 'ai-engine' ),
   CLIENT_DEBUG: __( 'Client Debug', 'ai-engine' ),
   CLIENT_DEBUG_HELP: __( 'Debugging information for Chatbots and Forms will be displayed in the Browser Console.', 'ai-engine' ),
   SERVER_DEBUG: __( 'Server Debug', 'ai-engine' ),

@@ -485,7 +485,9 @@ class Meow_MWAI_Admin extends MeowKit_MWAI_Admin {
       // The "Run WP" card of the MCP tab, while the fleet link is behind its switch (classes/core.php).
       'fleet' => (bool) apply_filters( 'mwai_fleet_enabled', defined( 'MWAI_FLEET' ) && MWAI_FLEET ),
       'session' => $this->core->get_session_id(),
-      'options' => $this->redact_secrets( $this->core->get_all_options() ),
+      // The dashboard's SEO figures only on AI Engine's own screens, where they are shown.
+      'options' => $this->redact_secrets( $is_ai_engine_page
+        ? $this->core->with_seo_overview( $this->core->get_all_options() ) : $this->core->get_all_options() ),
       'chatbots' => $this->redact_chatbot_secrets( $this->core->get_chatbots() ),
       'chatbots_revision' => $this->core->get_chatbots_revision(),
       'themes' => $this->core->get_themes(),
@@ -650,7 +652,7 @@ class Meow_MWAI_Admin extends MeowKit_MWAI_Admin {
   * chosen in a chatbot or as a site default. Before the date the admins are warned; after it
   * they are told which model answers in its place (the engine swaps it, the setting stays),
   * until they choose one themselves. Same screens as the notice above.
-  * TODO: Check after 2027-06-11: remove if no model in constants/models.php has a 'shutdown' any more.
+  * TODO: Check after 2027-07-22: remove if no model in constants/models.php has a 'shutdown' any more.
   */
   public function retired_models_notice() {
     if ( !$this->core->can_access_settings() ) {
@@ -661,10 +663,18 @@ class Meow_MWAI_Admin extends MeowKit_MWAI_Admin {
     if ( !$shown ) {
       return;
     }
+    $providers = [
+      'openai' => [ 'label' => 'OpenAI', 'models' => (array) apply_filters( 'mwai_openai_models', MWAI_OPENAI_MODELS ) ],
+      'anthropic' => [ 'label' => 'Anthropic', 'models' => (array) apply_filters( 'mwai_anthropic_models', MWAI_ANTHROPIC_MODELS ) ],
+    ];
     $retiring = [];
-    foreach ( (array) apply_filters( 'mwai_openai_models', MWAI_OPENAI_MODELS ) as $model ) {
-      if ( !empty( $model['shutdown'] ) && !empty( $model['replacement'] ) ) {
-        $retiring[ $model['model'] ] = $model;
+    $names = [];
+    foreach ( $providers as $type => $provider ) {
+      foreach ( $provider['models'] as $model ) {
+        $names[ $model['model'] ] = $model['name'] ?? $model['model'];
+        if ( !empty( $model['shutdown'] ) && !empty( $model['replacement'] ) ) {
+          $retiring[ $model['model'] ] = $model + [ 'envType' => $type, 'provider' => $provider['label'] ];
+        }
       }
     }
     $envTypes = [];
@@ -672,14 +682,14 @@ class Meow_MWAI_Admin extends MeowKit_MWAI_Admin {
       $envTypes[ $env['id'] ?? '' ] = $env['type'] ?? '';
     }
     $defaultEnv = (string) $this->core->get_option( 'ai_default_env' );
-    $isOpenAI = function ( $envId ) use ( $envTypes, $defaultEnv ) {
-      return ( $envTypes[ $envId ?: $defaultEnv ] ?? '' ) === 'openai';
+    $runsOn = function ( $model, $envId ) use ( $retiring, $envTypes, $defaultEnv ) {
+      return isset( $retiring[ $model ] ) && ( $envTypes[ $envId ?: $defaultEnv ] ?? '' ) === $retiring[ $model ]['envType'];
     };
     // model => the places that use it
     $uses = [];
     foreach ( (array) $this->core->get_chatbots() as $chatbot ) {
       $model = (string) ( $chatbot['model'] ?? '' );
-      if ( isset( $retiring[ $model ] ) && $isOpenAI( (string) ( $chatbot['envId'] ?? '' ) ) ) {
+      if ( $runsOn( $model, (string) ( $chatbot['envId'] ?? '' ) ) ) {
         /* translators: %s is a chatbot name. */
         $uses[ $model ][] = sprintf( __( 'the chatbot "%s"', 'ai-engine' ), $chatbot['name'] ?? $chatbot['botId'] ?? '' );
       }
@@ -692,24 +702,18 @@ class Meow_MWAI_Admin extends MeowKit_MWAI_Admin {
     ];
     foreach ( $defaults as $key => $label ) {
       $model = (string) $this->core->get_option( $key . '_model' );
-      if ( isset( $retiring[ $model ] ) && $isOpenAI( (string) $this->core->get_option( $key . '_env' ) ) ) {
+      if ( $runsOn( $model, (string) $this->core->get_option( $key . '_env' ) ) ) {
         $uses[ $model ][] = $label;
       }
-    }
-    $names = [];
-    foreach ( $retiring as $id => $model ) {
-      $names[ $id ] = $model['name'] ?? $id;
-    }
-    foreach ( (array) apply_filters( 'mwai_openai_models', MWAI_OPENAI_MODELS ) as $model ) {
-      $names[ $model['model'] ] = $names[ $model['model'] ] ?? ( $model['name'] ?? $model['model'] );
     }
     foreach ( $uses as $id => $places ) {
       $over = time() >= strtotime( $retiring[ $id ]['shutdown'] . ' 00:00:00 UTC' );
       $date = date_i18n( get_option( 'date_format' ), strtotime( $retiring[ $id ]['shutdown'] . ' 12:00:00 UTC' ) );
       $replacement = $names[ $retiring[ $id ]['replacement'] ] ?? $retiring[ $id ]['replacement'];
       $title = sprintf(
-        /* translators: %1$s is a model name, %2$s a date. */
-        $over ? __( 'OpenAI shut %1$s down on %2$s.', 'ai-engine' ) : __( 'OpenAI shuts %1$s down on %2$s.', 'ai-engine' ),
+        /* translators: %1$s is a provider (OpenAI, Anthropic), %2$s a model name, %3$s a date. */
+        $over ? __( '%1$s shut %2$s down on %3$s.', 'ai-engine' ) : __( '%1$s shuts %2$s down on %3$s.', 'ai-engine' ),
+        $retiring[ $id ]['provider'],
         $names[ $id ],
         $date
       );

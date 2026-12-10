@@ -60,6 +60,9 @@ class Meow_MWAI_Modules_Chatbot {
       return;
     }
 
+    $hasSiteWideChat = $hasSiteWideChat && !$this->is_page_builder_preview();
+    $hasSiteWideChat = apply_filters( 'mwai_chatbot_sitewide_enabled', $hasSiteWideChat, $this->siteWideChatId );
+
     if ( $hasSiteWideChat ) {
       $bot = $this->core->get_chatbot( $this->siteWideChatId );
       $themeId = ( $bot && isset( $bot['themeId'] ) ) ? $bot['themeId'] : null;
@@ -67,6 +70,21 @@ class Meow_MWAI_Modules_Chatbot {
       // Chatbot Injection
       add_action( 'wp_footer', [ $this, 'inject_chat' ] );
     }
+  }
+
+  // Page builders edit the real front-end page (in an iframe), so wp_footer runs there too and the
+  // site-wide chatbot floated over the editor and its preview (Divi 5, 2026-12).
+  private function is_page_builder_preview() {
+    if ( function_exists( 'et_core_is_fb_enabled' ) && et_core_is_fb_enabled() ) {
+      return true;
+    }
+    // Divi (et_fb, et_pb_preview), Elementor, Beaver Builder, Bricks, Oxygen.
+    foreach ( [ 'et_fb', 'et_pb_preview', 'elementor-preview', 'fl_builder', 'bricks', 'ct_builder' ] as $arg ) {
+      if ( isset( $_GET[$arg] ) ) {
+        return true;
+      }
+    }
+    return false;
   }
 
   public function enqueue_scripts( $themeId = null ) {

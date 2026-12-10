@@ -34,7 +34,7 @@ class Meow_MWAI_Query_EditImage extends Meow_MWAI_Query_Image {
       // unpublished post cannot be pulled out by guessing an id. The REST route checks the same
       // thing before building this query; doing it here as well covers every other way in.
       try {
-        $path = Meow_MWAI_Core::get_readable_attachment_path( $this->mediaId );
+        $path = Meow_MWAI_Core::get_readable_attachment_path( $this->mediaId, true );
         $this->add_file( Meow_MWAI_Query_DroppedFile::from_path( $path, 'analysis' ) );
       }
       catch ( Exception $e ) {

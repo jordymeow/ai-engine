@@ -1640,6 +1640,9 @@ class Meow_MWAI_Engines_ChatML extends Meow_MWAI_Engines_Core {
 
       $reply->set_choices( $choices );
       $reply->set_type( 'images' );
+      if ( empty( $reply->results ) ) {
+        throw new Exception( 'The model answered without an image.' );
+      }
 
       if ( $query->localDownload === 'uploads' || $query->localDownload === 'library' ) {
         foreach ( $reply->results as &$result ) {
@@ -1699,6 +1702,9 @@ class Meow_MWAI_Engines_ChatML extends Meow_MWAI_Engines_Core {
 
       $reply->set_choices( $choices );
       $reply->set_type( 'images' );
+      if ( empty( $reply->results ) ) {
+        throw new Exception( 'The model answered without an image.' );
+      }
 
       if ( $query->localDownload === 'uploads' || $query->localDownload === 'library' ) {
         foreach ( $reply->results as &$result ) {

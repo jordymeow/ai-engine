@@ -249,7 +249,10 @@ class Meow_MWAI_Modules_Files {
     // 2) Make a transient file in the server tmp dir.
     $tmp_path = wp_tempnam( 'mwai-image' );   // Creates an empty file.
     $filename = 'mwai-generated-' . time() . '-' . wp_generate_password( 8, false ) . '.png';
-    file_put_contents( $tmp_path, $binary );
+    if ( @file_put_contents( $tmp_path, $binary ) !== strlen( $binary ) ) {
+      @unlink( $tmp_path );
+      return new WP_Error( 'mwai_upload_failed', self::admin_detail( 'Could not write the image to the temporary folder.', get_temp_dir() ) );
+    }
 
     // 3) Reuse the normal upload flow (target based on user preference, expiry = $ttl).
     try {
@@ -265,9 +268,8 @@ class Meow_MWAI_Modules_Files {
         $target,          // target (uploads or library based on user settings)
         $ttl              // expiry in seconds
       );
-      // 4) Clean up temp file if it was uploaded to library (but not if uploads)
-      // For uploads target, the temp file IS the final file
-      if ( $target === 'library' && file_exists( $tmp_path ) ) {
+      // 4) Both targets store their own copy, so the temp file is never needed again.
+      if ( file_exists( $tmp_path ) ) {
         @unlink( $tmp_path );
       }
 
@@ -360,6 +362,16 @@ class Meow_MWAI_Modules_Files {
       throw new Exception( 'Error while adding file in the DB (' . $this->wpdb->last_error . ')' );
     }
     return $this->wpdb->insert_id;
+  }
+
+  // A storage error for whoever reads it. The detail carries server paths (temp folder, PHP's own
+  // copy() message): logged, and shown to administrators only, never to a chatbot visitor.
+  public static function admin_detail( string $message, string $detail = '' ): string {
+    if ( $detail === '' ) {
+      return $message;
+    }
+    Meow_MWAI_Logging::error( $message . ' ' . $detail );
+    return current_user_can( 'manage_options' ) ? rtrim( $message, '.' ) . " ({$detail})." : $message;
   }
 
   // Generate a refId from a URL or random, and make sure it's unique
@@ -525,8 +537,19 @@ class Meow_MWAI_Modules_Files {
       if ( !$this->check_db() ) {
         throw new Exception( 'Could not create database table.' );
       }
-      if ( !copy( $path, $destination ) ) {
-        throw new Exception( 'Could not move the file.' );
+      // copy() failed on a Hostinger site where WordPress's own uploads worked (HelpScout,
+      // 2026-12-04), so writing the bytes is tried too, and PHP's reason is kept if both fail.
+      if ( !@copy( $path, $destination ) ) {
+        $copyError = error_get_last()['message'] ?? '';
+        $data = @file_get_contents( $path );
+        if ( $data === false || @file_put_contents( $destination, $data ) !== strlen( $data ) ) {
+          $writeError = error_get_last()['message'] ?? '';
+          if ( file_exists( $destination ) ) {
+            @unlink( $destination );
+          }
+          $reason = trim( implode( ' / ', array_unique( array_filter( [ $copyError, $writeError ] ) ) ) );
+          throw new Exception( self::admin_detail( 'Could not save the file in the uploads folder.', $reason ) );
+        }
       }
       // Checked on the stored copy, so every caller is covered (chat and form uploads, the Public
       // API, generated images that arrive as a URL). The library target is checked by WordPress.

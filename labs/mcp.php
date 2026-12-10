@@ -44,6 +44,8 @@ class Meow_MWAI_Labs_MCP {
   private $tool_writes = [];
   // Tools with an "action" argument (list, get, update…): whether a call writes depends on it.
   private $tool_mixed = [];
+  // Tools whose schema offers dry_run, the only ones for which it means "preview".
+  private $tool_dry_run = [];
   private $tool_levels_raw = [];
   // Tools that come from WordPress Abilities (labs/mcp-abilities.php).
   private $tool_abilities = [];
@@ -1189,6 +1191,12 @@ class Meow_MWAI_Labs_MCP {
     if ( empty( $this->tool_writes[ $tool ] ) ) {
       return false;
     }
+    // A preview changes nothing: it showed in History as a change that "cannot be undone".
+    // Only for tools that implement dry_run: any other tool ignores the key and writes, so
+    // honouring it there skipped approvals, Drafts only and the undo journal.
+    if ( is_array( $args ) && !empty( $args['dry_run'] ) && !empty( $this->tool_dry_run[ $tool ] ) ) {
+      return false;
+    }
     if ( !empty( $this->tool_mixed[ $tool ] ) ) {
       // Without the arguments (a backfill from logs), an "action" tool cannot be told apart.
       $action = is_array( $args ) ? (string) ( $args['action'] ?? '' ) : '';
@@ -1270,6 +1278,7 @@ class Meow_MWAI_Labs_MCP {
         // Schemas without arguments use an empty object for properties (JSON "{}"), not an array.
         $props = $tool['inputSchema']['properties'] ?? [];
         $this->tool_mixed[ $tool['name'] ] = is_array( $props ) ? isset( $props['action'] ) : isset( $props->action );
+        $this->tool_dry_run[ $tool['name'] ] = is_array( $props ) ? isset( $props['dry_run'] ) : isset( $props->dry_run );
       }
     }
 
