@@ -36,6 +36,9 @@ class Meow_MWAI_Engines_ChatML extends Meow_MWAI_Engines_Core {
   protected $cachedInTokens = null; // Input tokens served from the prompt cache (see read_cached_tokens).
   protected $streamStartEmitted = false;
   protected $streamFinishReason = null;
+  // The provider's own usage block and processing tier, as received (see Reply::$providerUsage).
+  protected $streamRawUsage = null;
+  protected $streamServiceTier = null;
 
   public function __construct( $core, $env ) {
     parent::__construct( $core, $env );
@@ -58,6 +61,8 @@ class Meow_MWAI_Engines_ChatML extends Meow_MWAI_Engines_Core {
     $this->emittedFunctionResults = [];
     $this->streamStartEmitted = false;
     $this->streamFinishReason = null;
+    $this->streamRawUsage = null;
+    $this->streamServiceTier = null;
   }
 
   protected function set_environment() {
@@ -1666,6 +1671,12 @@ class Meow_MWAI_Engines_ChatML extends Meow_MWAI_Engines_Core {
   }
 
   public function run_editimage_query( $query ) {
+    if ( ( $query->task ?? 'edit' ) === 'upscale' ) {
+      throw new Exception( 'This model cannot upscale images. Nano Banana 3 can.' );
+    }
+    if ( ( $query->task ?? 'edit' ) === 'select' ) {
+      throw new Exception( 'This model cannot select objects. Nano Banana 3 can.' );
+    }
     $attachments = method_exists( $query, 'getAttachments' ) ? $query->getAttachments() : [];
     if ( empty( $attachments ) ) {
       throw new Exception( 'No image provided for editing.' );

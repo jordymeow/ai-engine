@@ -887,6 +887,10 @@ class Meow_MWAI_Engines_Google extends Meow_MWAI_Engines_Core {
   * @return array
   */
   private function format_model_name( $model_id ) {
+    // gemini-nano-banana-3 reads "Nano Banana 3", and so will the next versions.
+    if ( preg_match( '/^gemini-nano-banana-([\d.]+)$/', $model_id, $m ) ) {
+      return 'Nano Banana ' . $m[1];
+    }
     // Special cases for specific models that need manual handling
     $special_names = [
       'nano-banana-pro-preview' => 'Nano Banana Pro',
@@ -1227,11 +1231,14 @@ class Meow_MWAI_Engines_Google extends Meow_MWAI_Engines_Core {
           ? (array) $model['supportedGenerationMethods'] : [];
         $supportsChat = empty( $methods ) || in_array( 'generateContent', $methods, true );
 
-        // Gemini models - all support function calling according to documentation
+        // Gemini models support function calling, except the image ones: Nano Banana 3 answers a
+        // request with tools by an error, so a chatbot set to it with functions on would fail.
         if ( $supportsChat ) {
           $tags[] = 'chat';
-          $tags[] = 'functions';
-          $tools[] = 'function_calling';
+          if ( !preg_match( '/-image(-preview)?$|image-(preview|generation)|nano-banana/', $model_id ) ) {
+            $tags[] = 'functions';
+            $tools[] = 'function_calling';
+          }
         }
 
         // Check if it's a preview/beta model
@@ -1274,6 +1281,15 @@ class Meow_MWAI_Engines_Google extends Meow_MWAI_Engines_Core {
         if ( preg_match( '/-image(-preview)?$|image-(preview|generation)|nano-banana/', $model_id ) ) {
           $tags[] = 'image';
           $tags[] = 'image-generation';
+          // They all edit an image from an instruction (the Image Studio's Edit); only Nano
+          // Banana 3 and later also take a mask, checked in run_editimage_query().
+          $tags[] = 'image-edit';
+          // Nano Banana 3 and later: masks, upscaling to 2K/4K/8K, and selecting an object.
+          if ( self::takes_mask( $model_id ) ) {
+            $tags[] = 'image-mask';
+            $tags[] = 'image-upscale';
+            $tags[] = 'image-select';
+          }
           $features[] = 'image-generation';
           $tools[] = 'image_generation';
         }
@@ -1390,13 +1406,24 @@ class Meow_MWAI_Engines_Google extends Meow_MWAI_Engines_Core {
             $priceOut = 0.03; // $0.03 per image
           }
         }
-        else if ( strpos( $model_id, 'nano-banana-2.1' ) !== false ) {
-          // Nano Banana 2.1, per Google's pricing page (2026-11): $1.50 per 1M input tokens and
-          // $30 per 1M output tokens, about $0.034 / $0.050 / $0.113 per 1K / 2K / 4K image.
+        else if ( preg_match( '/nano-banana-\d/', $model_id ) ) {
+          // Nano Banana 2.1 and 3, per Google's pricing page (2026-12): $1.50 per 1M input tokens
+          // and $30 per 1M output tokens, about $0.034 / $0.050 / $0.113 / $0.34 per 1K / 2K / 4K / 8K
+          // image. Nano Banana 3 arrived with no price at all, so its usage counted as $0.
           $model['unit'] = 1 / 1000000;
           $model['mode'] = 'image';
           $priceIn = 1.50;
           $priceOut = 30.00;
+        }
+        else if ( strpos( $model_id, 'nano-banana-pro' ) !== false || strpos( $model_id, 'gemini-3-pro-image' ) !== false ) {
+          // Nano Banana Pro (Gemini 3 Pro Image), per Google's pricing page (2026-12): $2 per 1M
+          // input tokens and $120 per 1M output tokens, about $0.134 per 1K/2K image and $0.24 per
+          // 4K. It was billed with an early estimate ($0.30 / $26.67), under a quarter of its cost,
+          // and its nano-banana-pro-preview alias had no price at all.
+          $model['unit'] = 1 / 1000000;
+          $model['mode'] = 'image';
+          $priceIn = 2.00;
+          $priceOut = 120.00;
         }
         else if ( preg_match( '/3\.1-flash-image/', $model_id ) ) {
           // Nano Banana 2 (Gemini 3.1 Flash Image), per Google's pricing page (2026-11): $0.50 in,
@@ -1728,6 +1755,115 @@ class Meow_MWAI_Engines_Google extends Meow_MWAI_Engines_Core {
   * @param callable $streamCallback Optional callback for streaming events
   * @return Meow_MWAI_Reply
   */
+  /**
+  * Editing with Gemini's image models (Nano Banana): the image and the instruction go in one
+  * generateContent request, like a generation. Only Nano Banana 3 and later take a mask.
+  */
+  public function run_editimage_query( $query ) {
+    if ( empty( $query->getAttachments() ) ) {
+      throw new Exception( 'No image to edit.' );
+    }
+    if ( !empty( $query->mask ) && !self::takes_mask( $query->model ) ) {
+      throw new Exception( 'Editing a selected area needs Nano Banana 3. With ' . $query->model . ', edit without a selection, or switch model.' );
+    }
+    if ( $query->task === 'upscale' && !self::takes_mask( $query->model ) ) {
+      throw new Exception( 'Upscaling needs Nano Banana 3. Switch model to upscale this image.' );
+    }
+    if ( $query->task === 'select' ) {
+      if ( !self::takes_mask( $query->model ) ) {
+        throw new Exception( 'Selecting an object needs Nano Banana 3.' );
+      }
+      if ( empty( $query->point ) ) {
+        throw new Exception( 'Click the object to select.' );
+      }
+    }
+    return $this->run_image_query( $query );
+  }
+
+  // The image with a red dot where the user clicked, and the closest aspect ratio Google takes,
+  // so the mask comes back with the image's shape and lines up with it.
+  private function mark_point( $query ): array {
+    $file = $query->getAttachments()[0] ?? null;
+    $img = $file && function_exists( 'imagecreatefromstring' ) ? @imagecreatefromstring( $file->get_data() ) : false;
+    if ( !$img ) {
+      throw new Exception( 'The image could not be read, so nothing was selected.' );
+    }
+    $w = imagesx( $img );
+    $h = imagesy( $img );
+    $x = (int) round( $query->point[0] * $w );
+    $y = (int) round( $query->point[1] * $h );
+    $r = max( 8, (int) round( min( $w, $h ) / 70 ) );
+    imagefilledellipse( $img, $x, $y, ( $r + 3 ) * 2, ( $r + 3 ) * 2, imagecolorallocate( $img, 255, 255, 255 ) );
+    imagefilledellipse( $img, $x, $y, $r * 2, $r * 2, imagecolorallocate( $img, 255, 0, 0 ) );
+    ob_start();
+    imagepng( $img );
+    $png = ob_get_clean();
+    imagedestroy( $img );
+    $ratios = [ '1:1', '3:2', '2:3', '4:3', '3:4', '4:5', '5:4', '16:9', '9:16', '21:9' ];
+    $closest = '1:1';
+    $best = PHP_FLOAT_MAX;
+    foreach ( $ratios as $ratio ) {
+      [ $rw, $rh ] = array_map( 'intval', explode( ':', $ratio ) );
+      $gap = abs( log( ( $w / $h ) / ( $rw / $rh ) ) );
+      if ( $gap < $best ) {
+        $best = $gap;
+        $closest = $ratio;
+      }
+    }
+    return [ base64_encode( $png ), $closest ];
+  }
+
+  private static function takes_mask( string $model ): bool {
+    return (bool) preg_match( '/nano-banana-(\d+)/', $model, $m ) && (int) $m[1] >= 3;
+  }
+
+  // The image to edit, and its mask when there is one, as parts placed before the instruction.
+  private function edit_parts( $query ): array {
+    if ( !( $query instanceof Meow_MWAI_Query_EditImage ) ) {
+      return [];
+    }
+    $file = $query->getAttachments()[0] ?? null;
+    if ( !$file ) {
+      return [];
+    }
+    $base = [ 'inlineData' => [ 'mimeType' => $file->get_mimeType() ?: 'image/png', 'data' => $file->get_base64() ] ];
+    if ( empty( $query->mask ) ) {
+      return [ $base ];
+    }
+    $base['imageMetadata'] = [ 'referenceType' => 'BASE_IMAGE' ];
+    $mask = [
+      'inlineData' => [ 'mimeType' => 'image/png', 'data' => base64_encode( $this->to_google_mask( $query->mask->get_data() ) ) ],
+      'imageMetadata' => [ 'referenceType' => 'MASK' ],
+    ];
+    return [ $base, $mask ];
+  }
+
+  // The Image Studio draws OpenAI's mask: transparent where to change. Google reads black and
+  // white instead, white where to change.
+  private function to_google_mask( string $png ): string {
+    $src = function_exists( 'imagecreatefromstring' ) ? @imagecreatefromstring( $png ) : false;
+    if ( !$src ) {
+      throw new Exception( 'The selection could not be read, so the image was not edited.' );
+    }
+    $w = imagesx( $src );
+    $h = imagesy( $src );
+    // Kept pixels turn black (their transparency stays), laid over white: what was transparent
+    // shows white. Native GD calls, as a pixel loop takes seconds on a large photo.
+    imagepalettetotruecolor( $src );
+    imagealphablending( $src, false );
+    imagefilter( $src, IMG_FILTER_BRIGHTNESS, -255 );
+    $out = imagecreatetruecolor( $w, $h );
+    imagefill( $out, 0, 0, imagecolorallocate( $out, 255, 255, 255 ) );
+    imagealphablending( $out, true );
+    imagecopy( $out, $src, 0, 0, 0, 0, $w, $h );
+    ob_start();
+    imagepng( $out );
+    $data = ob_get_clean();
+    imagedestroy( $src );
+    imagedestroy( $out );
+    return $data;
+  }
+
   public function run_image_query( $query, $streamCallback = null ) {
     // Check if the model supports image generation
     $modelInfo = $this->core->get_engine_models( 'google' );
@@ -1762,23 +1898,43 @@ class Meow_MWAI_Engines_Google extends Meow_MWAI_Engines_Core {
       $candidateCount = 1;
     }
 
-    // Build the request for image generation
+    // Build the request for image generation (and editing: the image to change goes first)
     $body = [
       'contents' => [
         [
-          'parts' => [
-            [ 'text' => $query->get_message() ]
-          ]
+          'parts' => array_merge( $this->edit_parts( $query ), [ [ 'text' => $query->get_message() ] ] )
         ]
       ],
       'generationConfig' => [
         'candidateCount' => $candidateCount
       ]
     ];
+    // Selecting an object: Google's tap-to-select is not in the API, so the image goes with a red
+    // dot where the user clicked, and the model draws the mask of what is under it, at the
+    // image's shape (~10 s, a 1K image's price). Tried 12-2026: a text model's segmentation
+    // output took 80 s and came back unusable.
+    if ( $query instanceof Meow_MWAI_Query_EditImage && $query->task === 'select' ) {
+      [ $marked, $ratio ] = $this->mark_point( $query );
+      $body['contents'][0]['parts'] = [
+        [ 'inlineData' => [ 'mimeType' => 'image/png', 'data' => $marked ] ],
+        [ 'text' => 'Make a black and white mask of this exact image, same framing: the single object under the red dot in pure white (the whole object, its exact outline), everything else pure black, and no red dot. Output only the mask.' ],
+      ];
+      $body['generationConfig']['imageConfig'] = [ 'aspectRatio' => $ratio ];
+    }
+    // Upscaling takes the image alone: Google refuses any text with it ("send only images").
+    $isUpscale = $query instanceof Meow_MWAI_Query_EditImage && $query->task === 'upscale';
+    if ( $isUpscale ) {
+      $body['contents'][0]['parts'] = $this->edit_parts( $query );
+      $body['generationConfig']['imageConfig'] = [
+        'task' => 'UPSCALE',
+        'imageSize' => in_array( $query->imageSize, [ '2K', '4K', '8K' ], true ) ? $query->imageSize : '2K',
+      ];
+    }
 
     // Add aspect ratio if provided (e.g., "1:1", "3:4", "16:9")
     // Must be nested inside imageConfig object
-    if ( !empty( $query->resolution ) ) {
+    $isSelect = $query instanceof Meow_MWAI_Query_EditImage && $query->task === 'select';
+    if ( !empty( $query->resolution ) && !$isUpscale && !$isSelect ) {
       $body['generationConfig']['imageConfig'] = [
         'aspectRatio' => $query->resolution
       ];
@@ -1787,7 +1943,7 @@ class Meow_MWAI_Engines_Google extends Meow_MWAI_Engines_Core {
     // Output size. Per Google's image docs (2026-10): 3 Pro Image takes 1K/2K/4K, 3.1 Flash
     // Image also 512px, while 2.5 Flash Image and 3.1 Flash Lite Image are 1K only. Sending a
     // size a model does not take fails the request, so those fall back to their 1K default.
-    $imageSize = $query->imageSize ?? null;
+    $imageSize = $isUpscale ? null : ( $query->imageSize ?? null );
     if ( !empty( $imageSize ) ) {
       $model = $query->model;
       $onlyOneK = strpos( $model, 'flash-lite-image' ) !== false || strpos( $model, '2.5-flash-image' ) !== false;
@@ -1831,6 +1987,10 @@ class Meow_MWAI_Engines_Google extends Meow_MWAI_Engines_Core {
       foreach ( $data['candidates'] as $candidate ) {
         if ( isset( $candidate['content']['parts'] ) ) {
           foreach ( $candidate['content']['parts'] as $part ) {
+            // Draft images the model shows while thinking are not results.
+            if ( !empty( $part['thought'] ) ) {
+              continue;
+            }
             // Check for both camelCase (inlineData) and snake_case (inline_data)
             $inlineData = null;
             if ( isset( $part['inlineData'] ) && isset( $part['inlineData']['data'] ) ) {

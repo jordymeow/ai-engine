@@ -14,6 +14,10 @@ class Meow_MWAI_Reply implements JsonSerializable {
   public $query = null;
   public $type = 'text';
   public $model = null; // Actual model used by the API (may differ from query model)
+  // The provider's usage block exactly as received, and its processing tier (OpenAI Responses API
+  // for now). Read on mwai_ai_reply for cost settlement; null when the provider gave none.
+  public $providerUsage = null;
+  public $serviceTier = null;
 
   // Code interpreter code (separate from main content)
   public $contentCode = '';

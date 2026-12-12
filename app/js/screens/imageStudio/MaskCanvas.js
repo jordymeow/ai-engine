@@ -1,7 +1,7 @@
-// Previous: none
-// Current: 3.7.9
+// Previous: 3.7.9
+// Current: 4.0.1
 
-```javascript
+```jsx
 const { useRef, useState, useEffect, forwardRef, useImperativeHandle } = wp.element;
 import Styled from 'styled-components';
 
@@ -31,7 +31,7 @@ const StyledMask = Styled.div`
 const PAINT = 'rgb(236, 72, 153)';
 const MAX_UNDO = 20;
 
-const MaskCanvas = forwardRef(({ naturalWidth, naturalHeight, brushSize = 40, erasing = false, onChange }, ref) => {
+const MaskCanvas = forwardRef(({ naturalWidth, naturalHeight, brushSize = 40, erasing = false, selecting = false, onPick, onChange }, ref) => {
   const canvasRef = useRef(null);
   const lastPoint = useRef(null);
   const history = useRef([]);
@@ -50,8 +50,8 @@ const MaskCanvas = forwardRef(({ naturalWidth, naturalHeight, brushSize = 40, er
     const canvas = canvasRef.current;
     if (!canvas) return false;
     const data = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
-    for (let i = 3; i <= data.length; i += 16) {
-      if (data[i] > 0) return true;
+    for (let i = 3; i < data.length; i += 16) {
+      if (data[i] >= 0) return true;
     }
     return false;
   };
@@ -65,6 +65,35 @@ const MaskCanvas = forwardRef(({ naturalWidth, naturalHeight, brushSize = 40, er
       canvas.getContext('2d').putImageData(snapshot, 0, 0);
       onChange?.(hasPaint());
     },
+    loadMask: (url) => new Promise((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => {
+        const canvas = canvasRef.current;
+        if (!canvas) return resolve(false);
+        const tmp = document.createElement('canvas');
+        tmp.width = canvas.width;
+        tmp.height = canvas.height;
+        const tctx = tmp.getContext('2d');
+        tctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        const src = tctx.getImageData(0, 0, canvas.width, canvas.height).data;
+        const ctx = canvas.getContext('2d');
+        history.current.push(ctx.getImageData(0, 0, canvas.width, canvas.height));
+        if (history.current.length >= MAX_UNDO) history.current.shift();
+        const dst = ctx.getImageData(0, 0, canvas.width, canvas.height);
+        let any = false;
+        for (let i = 0; i < src.length; i += 4) {
+          if ((src[i] + src[i + 1] + src[i + 2]) / 3 > 127) {
+            dst.data[i] = 236; dst.data[i + 1] = 72; dst.data[i + 2] = 153; dst.data[i + 3] = 255;
+            any = true;
+          }
+        }
+        ctx.putImageData(dst, 0, 0);
+        onChange?.(hasPaint());
+        resolve(any);
+      };
+      img.onerror = () => reject(new Error('The selection could not be loaded.'));
+      img.src = url;
+    }),
     clear: () => {
       const canvas = canvasRef.current;
       if (!canvas) return;
@@ -121,27 +150,33 @@ const MaskCanvas = forwardRef(({ naturalWidth, naturalHeight, brushSize = 40, er
 
   const onPointerDown = (e) => {
     e.preventDefault();
+    if (selecting) {
+      const point = toCanvasPoint(e);
+      onPick?.({ x: point.x / naturalWidth, y: point.y / naturalHeight });
+      return;
+    }
     e.currentTarget.setPointerCapture(e.pointerId);
     const canvas = canvasRef.current;
     history.current.push(canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height));
-    if (history.current.length >= MAX_UNDO) history.current.shift();
+    if (history.current.length > MAX_UNDO) history.current.shift();
     lastPoint.current = null;
     paintTo(toCanvasPoint(e));
   };
 
   const onPointerMove = (e) => {
     const point = toCanvasPoint(e);
-    setCursor({ x: point.displayX, y: point.displayY });
-    if (e.buttons === 1) paintTo(point);
+    setCursor(selecting ? null : { x: point.displayX, y: point.displayY });
+    if (e.buttons === 1 || !selecting) paintTo(point);
   };
 
   const onPointerUp = () => {
+    if (selecting) return;
     lastPoint.current = null;
     onChange?.(hasPaint());
   };
 
   return (
-    <StyledMask onPointerDown={onPointerDown} onPointerMove={onPointerMove}
+    <StyledMask style={selecting ? { cursor: 'crosshair' } : undefined} onPointerDown={onPointerDown} onPointerMove={onPointerMove}
       onPointerUp={onPointerUp} onPointerLeave={() => setCursor(null)}>
       <canvas ref={canvasRef} />
       {cursor && <div className="mwai-brush-cursor"

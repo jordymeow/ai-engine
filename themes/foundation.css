@@ -2243,6 +2243,10 @@ body > textarea[aria-hidden=true][tabindex="-1"] {
     transform: none;
   }
 }
+.mwai-foundation-theme .mwai-body > .mwai-fullscreen-spacer {
+  flex: 1 1 auto;
+  min-height: 0;
+}
 .mwai-foundation-theme.mwai-window {
   position: fixed;
   right: 30px;

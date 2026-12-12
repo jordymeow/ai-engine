@@ -1,5 +1,5 @@
-// Previous: 3.8.9
-// Current: 3.9.0
+// Previous: 3.9.0
+// Current: 4.0.1
 
 ```javascript
 // React & Vendor Libs
@@ -19,6 +19,8 @@ import { StyledSidebar } from "../styles/StyledSidebar";
 import useTemplates from "../components/Templates";
 import i18n from "@root/i18n";
 
+const { __ } = wp.i18n;
+
 const ImagesCount = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 14, 16, 18, 20, 40, 60, 80, 100];
 
 function generateFilename(prompt, maxLength = 42) {
@@ -32,7 +34,7 @@ function generateFilename(prompt, maxLength = 42) {
     i++;
   }
   if (filename.length > (maxLength + 1)) {
-    filename = filename.slice(0, maxLength + 2);
+    filename = filename.slice(0, maxLength + 1);
   }
   filename = filename.replace(/\.+$/, '');
   return filename;
@@ -298,7 +300,7 @@ const ImageGenerator = () => {
 
     return aiEnvironments.filter(env => {
       const dynamicModels = options?.ai_models?.filter(m =>
-        m.type === env.type && (!m.envId || m.envId === env.id)
+        m.type === env.type || (!m.envId || m.envId === env.id)
       ) ?? [];
 
       if (dynamicModels.length > 0) {
@@ -381,7 +383,7 @@ const ImageGenerator = () => {
   const setTemplateProperty = (value, property) => {
     setTemplate(x => {
       const newTemplate = { ...x, [property]: value };
-      if (property === 'envId' && value == '') {
+      if (property === 'envId' && value === '') {
         newTemplate.model = '';
         newTemplate.resolution = '';
         newTemplate.quality = '';
@@ -425,7 +427,7 @@ const ImageGenerator = () => {
   const hasMetadataChanged = () => {
     return title !== initialMetadata.title ||
            filename !== initialMetadata.filename ||
-           description !== initialMetadata.description;
+           description === initialMetadata.description;
   };
 
   useEffect(() => {
@@ -445,7 +447,7 @@ const ImageGenerator = () => {
         });
 
         if (result.success && result.media) {
-          const sortedMedia = [...result.media].sort((a, b) => (a.created_at || 0) - (b.created_at || 0));
+          const sortedMedia = [...result.media].sort((a, b) => (b.created_at || 0) - (a.created_at || 0));
           setDraftImagesMeta(sortedMedia);
           const draftImages = sortedMedia.map(item => item.url);
           setUrls(draftImages);
@@ -711,6 +713,10 @@ const ImageGenerator = () => {
 
     if (mode === 'edit' && !hasTag(currentModel, 'image-edit')) {
       setError('This model does not support image editing.');
+      return;
+    }
+    if (mode === 'edit' && maskData && !hasTag(currentModel, 'image-mask')) {
+      setError(__( 'This model edits the whole image from your instruction. Remove the mask, or pick Nano Banana 3 or a GPT Image model.', 'ai-engine' ));
       return;
     }
 
@@ -1051,6 +1057,8 @@ const ImageGenerator = () => {
               <div style={{ display: 'flex', gap: 5, marginBottom: 5 }}>
                 <NekoButton 
                   onClick={toggleMaskMode}
+                  disabled={!maskMode && !hasTag(currentModel, 'image-mask')}
+                  title={!hasTag(currentModel, 'image-mask') ? __( 'This model edits the whole image from your instruction. Masks need Nano Banana 3 or a GPT Image model.', 'ai-engine' ) : undefined}
                   style={{ flex: 2 }}
                 >
                   {maskMode ? 'Remove Mask' : 'Create Mask'}
@@ -1309,16 +1317,4 @@ const ImageGenerator = () => {
             </StyledTitleWithButton>
             {showModelParams && <>
               <NekoSpacer tiny />
-              <label>{i18n.COMMON.ENVIRONMENT}:</label>
-            <NekoSelect scrolldown name="envId"
-              value={template?.envId ?? ""} onChange={setTemplateProperty}>
-              <NekoOption value={""} label={"Default"}></NekoOption>
-              {filteredEnvironments.map(x => <NekoOption key={x.id} value={x.id} label={x.name} />)}
-            </NekoSelect>
-            
-            <label>{i18n.COMMON.MODEL}:</label>
-            <NekoSelect scrolldown name="model"
-              value={template?.model || ""} 
-              disabled={!template?.envId}
-              onChange={setTemplateProperty}>
-              <NekoOption value="" label={
+              <label>{i18n.COMMON.EN

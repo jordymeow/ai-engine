@@ -1095,6 +1095,35 @@ class Meow_MWAI_Engines_OpenAI extends Meow_MWAI_Engines_ChatML {
     return parent::build_options( $headers, $json, $forms, $method );
   }
 
+  // The terminal event (response.completed or response.incomplete) carries the final ID, model,
+  // tier and usage; they win over what response.created announced.
+  private function read_terminal_response( array $response ) {
+    if ( !empty( $response['id'] ) ) {
+      $this->inId = $response['id'];
+    }
+    if ( !empty( $response['model'] ) ) {
+      $this->inModel = $response['model'];
+    }
+    $this->streamServiceTier = $response['service_tier'] ?? $this->streamServiceTier;
+    $usage = $response['usage'] ?? null;
+    if ( !is_array( $usage ) ) {
+      return;
+    }
+    $this->streamRawUsage = $usage;
+    $inputTokens = $usage['input_tokens'] ?? $usage['prompt_tokens'] ?? null;
+    $outputTokens = $usage['output_tokens'] ?? $usage['completion_tokens'] ?? null;
+    if ( $inputTokens !== null ) {
+      $this->streamInTokens = (int) $inputTokens;
+    }
+    if ( $outputTokens !== null ) {
+      $this->streamOutTokens = (int) $outputTokens;
+    }
+    if ( isset( $usage['cost'] ) ) {
+      $this->streamCost = (float) $usage['cost'];
+    }
+    $this->cachedInTokens = Meow_MWAI_Engines_Core::read_cached_tokens( $usage );
+  }
+
   /**
   * Handle Responses API streaming data
   */
@@ -1153,27 +1182,7 @@ class Meow_MWAI_Engines_OpenAI extends Meow_MWAI_Engines_ChatML {
         }
 
         $response = $json['response'] ?? [];
-
-        // Extract usage information from response.completed event
-        if ( isset( $response['usage'] ) ) {
-          $usage = $response['usage'];
-
-          // Set stream tokens from usage data
-          // Responses API uses input_tokens/output_tokens
-          $inputTokens = $usage['input_tokens'] ?? $usage['prompt_tokens'] ?? null;
-          $outputTokens = $usage['output_tokens'] ?? $usage['completion_tokens'] ?? null;
-
-          if ( $inputTokens !== null ) {
-            $this->streamInTokens = (int) $inputTokens;
-          }
-          if ( $outputTokens !== null ) {
-            $this->streamOutTokens = (int) $outputTokens;
-          }
-          if ( isset( $usage['cost'] ) ) {
-            $this->streamCost = (float) $usage['cost'];
-          }
-          $this->cachedInTokens = Meow_MWAI_Engines_Core::read_cached_tokens( $usage );
-        }
+        $this->read_terminal_response( $response );
 
         $outputs = $response['output'] ?? [];
 
@@ -1224,6 +1233,8 @@ class Meow_MWAI_Engines_OpenAI extends Meow_MWAI_Engines_ChatML {
         // Response stopped before completion (e.g., max_tokens reached)
         $details = $json['response']['incomplete_details'] ?? [];
         $this->streamFinishReason = $details['reason'] ?? 'incomplete';
+        // An incomplete response is billed too: its usage used to be dropped here.
+        $this->read_terminal_response( $json['response'] ?? [] );
         Meow_MWAI_Logging::warn( 'Responses API: Response incomplete - ' . json_encode( $details ) );
         break;
 
@@ -2401,6 +2412,10 @@ class Meow_MWAI_Engines_OpenAI extends Meow_MWAI_Engines_ChatML {
         $returned_price
       );
       $reply->set_cached_tokens( $this->cachedInTokens );
+      // OpenAI's usage block as received (reasoning and cached tokens included) and the tier
+      // that served the request, for code that settles costs on mwai_ai_reply.
+      $reply->providerUsage = $isStreaming ? $this->streamRawUsage : ( $data['usage'] ?? null );
+      $reply->serviceTier = $isStreaming ? $this->streamServiceTier : ( $data['service_tier'] ?? null );
 
       return $reply;
     }

@@ -353,6 +353,34 @@ class Meow_MWAI_Core {
     return apply_filters( 'mwai_allow_usage', $editor_or_admin );
   }
 
+  /**
+  * The review line (common/ratings.php) waits two to three weeks after install. A happy moment
+  * brings it to two days later instead: the first real MCP tool call (labs/mcp.php), a chatbot's
+  * 100th conversation, a Knowledge base of 20 entries with none in error. Each moment counts once
+  * per site, and a line already answered ("Write a review" or ×, dated years ahead) is left alone.
+  * wp.org rules: admins only, AI Engine screens only, dismissible, nothing offered in return.
+  */
+  public static function bring_review_forward( string $moment ): void {
+    $done = get_option( 'mwai_review_moments', [] );
+    $done = is_array( $done ) ? $done : [];
+    // The MCP moment existed before the others, under its own option.
+    if ( $moment === 'mcp' && empty( $done['mcp'] ) && get_option( 'mwai_review_brought_forward' ) ) {
+      $done['mcp'] = (int) get_option( 'mwai_review_brought_forward' );
+      update_option( 'mwai_review_moments', $done, true );
+      return;
+    }
+    if ( !empty( $done[ $moment ] ) ) {
+      return;
+    }
+    $done[ $moment ] = time();
+    update_option( 'mwai_review_moments', $done, true );
+    $date = (int) get_option( 'mwai_rating_date' );
+    $soon = time() + 2 * DAY_IN_SECONDS;
+    if ( empty( $date ) || ( $date > $soon && $date < time() + YEAR_IN_SECONDS ) ) {
+      update_option( 'mwai_rating_date', $soon, false );
+    }
+  }
+
   public function can_access_public_api( $feature, $extra ) {
     $logged_in = is_user_logged_in();
     return apply_filters( 'mwai_allow_public_api', $logged_in, $feature, $extra );

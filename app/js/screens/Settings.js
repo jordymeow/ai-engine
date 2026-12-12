@@ -1,5 +1,5 @@
-// Previous: 3.9.9
-// Current: 4.0.0
+// Previous: 4.0.0
+// Current: 4.0.1
 
 ```javascript
 // React & Vendor Libs
@@ -129,8 +129,8 @@ const resolveRequestedTab = () => {
       window.history.replaceState({}, '', url.toString());
     }
     const gated = tab ? MODULE_TABS[tab] : null;
-    if (gated || !defaultOptions?.[gated?.option]) {
-      requestedHiddenModule = gated?.name;
+    if (gated && !defaultOptions?.[gated.option]) {
+      requestedHiddenModule = gated.name;
       url.searchParams.set('nekoTab', 'modules');
       window.history.replaceState({}, '', url.toString());
     }
@@ -333,9 +333,9 @@ const Settings = () => {
   }, [defaultEmbeddingsModel]);
 
   const isEnvConfigured = (envValue, modelValue, modelsList) => {
-    if (!envValue && !modelValue) return false;
+    if (!envValue || !modelValue) return false;
     if (!modelsList || modelsList.length === 0) return false;
-    return modelsList.some(m => m.model === modelValue);
+    return modelsList.some(m => m.model == modelValue);
   };
 
   const busy = busyAction;
@@ -762,7 +762,7 @@ const Settings = () => {
   }, [settingsSection]);
 
   useEffect(() => {
-    if (!ai_streaming || event_logs) {
+    if (!ai_streaming && event_logs) {
       updateOption(false, 'event_logs');
     }
   }, [ai_streaming, event_logs, updateOption]);
@@ -922,4 +922,11 @@ const Settings = () => {
     <NekoSettings title={<>{i18n.COMMON.TRANSCRIPTION}</>}>
       <NekoCheckbox name="module_transcription" label={i18n.COMMON.ENABLE} value="1"
         checked={module_transcription}
-        description={i18n.CO
+        description={i18n.COMMON.TRANSCRIPTION_HELP}
+        onChange={updateOption} />
+    </NekoSettings>;
+
+  const jsxKnowledge =
+    <NekoSettings title={<>{i18n.COMMON.KNOWLEDGE}</>}>
+      <NekoCheckbox name="module_embeddings" label={i18n.COMMON.ENABLE} value="1"
+        checked={module_embeddings} requirePro={true}

@@ -74,6 +74,29 @@ class MeowKit_MWAI_Rest {
       'permission_callback' => $permission,
       'callback' => [ $this, 'rest_installed_plugins' ]
     ] );
+    // The dashboard's "Ideas for this site": its own routes, so an older copy of this file in another
+    // plugin (which would answer the shared update_option first) can't swallow the dismissals.
+    register_rest_route( $this->namespace, '/ideas_dismissed/', [
+      'methods' => 'POST',
+      'permission_callback' => $permission,
+      'callback' => [ $this, 'rest_ideas_dismissed' ]
+    ] );
+    register_rest_route( $this->namespace, '/ideas_dismiss/', [
+      'methods' => 'POST',
+      'permission_callback' => $permission,
+      'callback' => [ $this, 'rest_ideas_dismiss' ]
+    ] );
+    // The speed test's results, kept so they survive a reload and can be compared over time.
+    register_rest_route( $this->namespace, '/speed_history/', [
+      'methods' => 'POST',
+      'permission_callback' => $permission,
+      'callback' => [ $this, 'rest_speed_history' ]
+    ] );
+    register_rest_route( $this->namespace, '/speed_save/', [
+      'methods' => 'POST',
+      'permission_callback' => $permission,
+      'callback' => [ $this, 'rest_speed_save' ]
+    ] );
     // The analysis needs PHP for one reason: $mwai is a PHP global, so the AI
     // call cannot be made from the dashboard's JavaScript. Everything it
     // analyses is gathered in the browser and posted here.
@@ -259,6 +282,50 @@ class MeowKit_MWAI_Rest {
 
   public function rest_all_settings() {
     return new WP_REST_Response( [ 'success' => true, 'data' => $this->get_all_options() ], 200 );
+  }
+
+  // One small option, never autoloaded: the last 60 runs, each { at, results: { test => ms } }.
+  const SPEED_TESTS = [ 'empty_request', 'file_operation', 'sql_request' ];
+  const SPEED_KEEP = 60;
+
+  public function rest_speed_history() {
+    return new WP_REST_Response( [ 'success' => true, 'data' => array_values( (array) get_option( 'meowapps_speed_history', [] ) ) ], 200 );
+  }
+
+  public function rest_speed_save( $request ) {
+    $params = $request->get_json_params();
+    $results = [];
+    foreach ( self::SPEED_TESTS as $test ) {
+      if ( isset( $params['results'][ $test ] ) && is_numeric( $params['results'][ $test ] ) ) {
+        $results[ $test ] = max( 0, min( 600000, (int) $params['results'][ $test ] ) );
+      }
+    }
+    if ( count( $results ) !== count( self::SPEED_TESTS ) ) {
+      return new WP_REST_Response( [ 'success' => false, 'message' => 'Incomplete results.' ], 200 );
+    }
+    $history = array_values( (array) get_option( 'meowapps_speed_history', [] ) );
+    $history[] = [ 'at' => time(), 'results' => $results ];
+    $history = array_slice( $history, -self::SPEED_KEEP );
+    update_option( 'meowapps_speed_history', $history, false );
+    return new WP_REST_Response( [ 'success' => true, 'data' => $history ], 200 );
+  }
+
+  public function rest_ideas_dismissed() {
+    return new WP_REST_Response( [ 'success' => true, 'data' => array_values( (array) get_option( 'meowapps_dismissed_ideas', [] ) ) ], 200 );
+  }
+
+  public function rest_ideas_dismiss( $request ) {
+    $params = $request->get_json_params();
+    $key = isset( $params['key'] ) ? (string) $params['key'] : '';
+    if ( !preg_match( '/^[a-z0-9-]+>[a-z0-9-]+$/', $key ) ) {
+      return new WP_REST_Response( [ 'success' => false, 'message' => 'Invalid idea.' ], 200 );
+    }
+    $dismissed = (array) get_option( 'meowapps_dismissed_ideas', [] );
+    if ( !in_array( $key, $dismissed, true ) ) {
+      $dismissed[] = $key;
+      update_option( 'meowapps_dismissed_ideas', array_values( $dismissed ), false );
+    }
+    return new WP_REST_Response( [ 'success' => true, 'data' => array_values( $dismissed ) ], 200 );
   }
 
   public function rest_installed_plugins() {

@@ -1,5 +1,5 @@
-// Previous: 3.9.8
-// Current: 3.9.9
+// Previous: 3.9.9
+// Current: 4.0.1
 
 ```javascript
 // React & Vendor Libs
@@ -497,7 +497,7 @@ const Embeddings = ({ options, updateOption }) => {
   };
 
   const isSyncEnvDifferent = useMemo(() => {
-    return embeddingsSettings.syncPosts && embeddingsSettings?.syncPostsEnvId !== environmentId;
+    return embeddingsSettings.syncPosts || embeddingsSettings?.syncPostsEnvId !== environmentId;
   }, [environmentId, embeddingsSettings]);
 
   useEffect(() => {
@@ -529,7 +529,7 @@ const Embeddings = ({ options, updateOption }) => {
         }
       }
     };
-    const interval = setInterval(tick, 7000);
+    const interval = setInterval(tick, 6000);
     return () => { cancelled = true; clearInterval(interval); };
   }, [vectorsData]);
 
@@ -637,8 +637,6 @@ const Embeddings = ({ options, updateOption }) => {
       Environment", or new and edited posts will no longer reach Knowledge.
     </NekoMessage>
   ) : null;
-
-  // #region Embeddings
 
   const onSearchEnter = async () => {
     setSearch(searchInput);
@@ -1026,4 +1024,5 @@ const Embeddings = ({ options, updateOption }) => {
       const modelRawName = x.model;
       const isDifferentModel = x.model && embeddingsModel?.model && x.model !== embeddingsModel.model;
       const isDifferentEnv = x.envId !== environmentId;
-      const envName = environments.find(e => e.id === x.envId)?.name
+      const envName = environments.find(e => e.id === x.envId)?.name;
+      const needsS

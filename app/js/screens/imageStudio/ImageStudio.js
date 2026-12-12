@@ -1,11 +1,11 @@
-// Previous: 3.7.9
-// Current: 3.8.9
+// Previous: 3.8.9
+// Current: 4.0.1
 
-```javascript
+```jsx
 // React & Vendor Libs
 const { useState, useEffect, useMemo, useRef, useCallback } = wp.element;
 import { Brush, Eraser, Undo2, SplitSquareHorizontal, Download, Upload, Images, Sparkles, Trash2, Check,
-  Wand2, X, Loader2, ArrowUp, GitBranch, Layers, Plus } from 'lucide-react';
+  Wand2, X, Loader2, ArrowUp, GitBranch, Layers, Plus, Maximize2, MousePointerClick } from 'lucide-react';
 
 // NekoUI
 import { NekoPage, NekoSelect, NekoOption, NekoModal, NekoButton, NekoInput, NekoTextArea } from '@neko-ui';
@@ -29,8 +29,29 @@ const OPERATION_LABELS = {
   create: 'New',
   edit: 'Edit',
   inpaint: 'Brush edit',
-  variation: 'Variation'
+  variation: 'Variation',
+  upscale: 'Upscale'
 };
+
+const RatioShape = ({ name }) => {
+  const [ w, h ] = String(name).split(/[x:]/).map(Number);
+  if (!w || !h) return null;
+  const r = w / h;
+  return <span className="mwai-ratio" style={{ width: r >= 1 ? 16 : Math.round(16 * r), height: r >= 1 ? Math.round(16 / r) : 16 }} />;
+};
+const sizeLabel = (name, label) => <span className="mwai-ratio-label"><RatioShape name={name} />{label}</span>;
+
+const describeModel = (m) => {
+  if (!m) return null;
+  const can = [ hasTag(m, 'image-edit') && 'edit', hasTag(m, 'image-mask') && 'brush', hasTag(m, 'image-select') && 'select objects',
+    hasTag(m, 'image-upscale') && 'upscale' ].filter(Boolean);
+  const out = m.price?.out;
+  const perImage = typeof out === 'number' && m.unit && m.unit < 0.001 ? out * 1120 * m.unit : null;
+  return [ can.length ? `Can ${can.join(', ')}.` : 'Creates images, cannot edit them.',
+    perImage ? `About $${perImage.toFixed(3)} per image.` : null ].filter(Boolean).join(' ');
+};
+
+const isFileDrag = (e) => [...(e.dataTransfer?.types || [])].includes('Files');
 
 const loadJSON = (key, fallback) => {
   try {
@@ -116,6 +137,9 @@ const ImageStudio = () => {
   const [ erasing, setErasing ] = useState(false);
   const [ brushSize, setBrushSize ] = useState(48);
   const [ compare, setCompare ] = useState(false);
+  const [ upscaleMode, setUpscaleMode ] = useState(false);
+  const [ selecting, setSelecting ] = useState(false);
+  const [ selectBusy, setSelectBusy ] = useState(false);
   const [ dims, setDims ] = useState({});
   const [ box, setBox ] = useState(null);
   const [ costs, setCosts ] = useState({});
@@ -135,22 +159,54 @@ const ImageStudio = () => {
   const currentRef = useRef(null);
   useEffect(() => { currentRef.current = currentId; });
 
-  // Models and environments
   const envIssue = hasAiEnvIssues(options, [], [], { includeFast: false });
   const imageEnvs = useMemo(() => (options?.ai_envs ?? []).filter(envHasImageModels), []);
   const modelsEnvId = settings.envId || options?.ai_images_default_env || options?.ai_default_env;
   const { imageModels, getModel, calculatePrice } = useModels(options, modelsEnvId);
+  const studioModels = useMemo(() => {
+    const list = imageModels.filter(m => !hasTag(m, 'embedding') && !hasTag(m, 'deprecated'));
+    const names = new Set(list.map(m => m.rawName || m.model));
+    const hasNanoPro = list.some(m => m.model === 'nano-banana-pro-preview');
+    const score = (m) => (hasTag(m, 'image-upscale') ? 4 : 0) + (hasTag(m, 'image-mask') ? 2 : 0) + (hasTag(m, 'image-edit') ? 1 : 0);
+    const preview = / \(Preview\)$/;
+    return list
+      .filter(m => {
+        const name = m.rawName || m.model;
+        return !preview.test(name) || !names.has(name.replace(preview, ''));
+      })
+      .filter(m => !(hasNanoPro && m.model.startsWith('gemini-3-pro-image')))
+      .map((m, i) => ({ m, i }))
+      .sort((a, b) => score(b.m) - score(a.m) || a.i - b.i)
+      .map(({ m }) => m);
+  }, [imageModels]);
   const defaultModel = options?.ai_images_default_model || '';
   const activeModelId = settings.model || defaultModel;
   const activeModel = getModel(activeModelId);
-  const canEdit = !!activeModel || hasTag(activeModel, 'image-edit');
+  const canEdit = !!activeModel && hasTag(activeModel, 'image-edit');
+  const canMask = canEdit && hasTag(activeModel, 'image-mask');
+  const canUpscale = !!activeModel && hasTag(activeModel, 'image-upscale');
+  const canSelect = canMask && hasTag(activeModel, 'image-select');
 
   const updateSettings = (patch) => setSettings(prev => ({ ...prev, ...patch }));
 
+  useEffect(() => { if (!canMask && maskMode) setMaskMode(false); }, [canMask, maskMode]);
+  useEffect(() => { if (!maskMode) setSelecting(false); }, [maskMode]);
+  useEffect(() => { if (!canUpscale && upscaleMode) setUpscaleMode(false); }, [canUpscale, upscaleMode]);
+  useEffect(() => {
+    if (!dragging) return;
+    const reset = () => setDragging(false);
+    window.addEventListener('dragend', reset);
+    window.addEventListener('drop', reset);
+    window.addEventListener('blur', reset);
+    return () => {
+      window.removeEventListener('dragend', reset);
+      window.removeEventListener('drop', reset);
+      window.removeEventListener('blur', reset);
+    };
+  }, [dragging]);
   useEffect(() => { saveJSON(SETTINGS_KEY, settings); }, [settings]);
   useEffect(() => { saveJSON(SOURCES_KEY, sources); }, [sources]);
 
-  // History
   const refresh = useCallback(async () => {
     try {
       const media = await studio.listVersions();
@@ -369,7 +425,7 @@ const ImageStudio = () => {
     if (!size || !sizes.length) return undefined;
     const ratio = size.w / size.h;
     const parse = (name) => {
-      const [ w, h ] = String(name).split('x').map(Number);
+      const [ w, h ] = String(name).split(/[x:]/).map(Number);
       return w && h ? w / h : null;
     };
     return sizes.filter(r => parse(r.name))
@@ -384,7 +440,8 @@ const ImageStudio = () => {
       const res = job.operation === 'create'
         ? await studio.generateImage({ prompt: job.prompt, envId, model, resolution: job.resolution, quality })
         : await studio.editImage({ prompt: job.prompt, mediaId: job.parentId, mask: job.mask, envId, model,
-          resolution: job.resolution, quality });
+          resolution: job.operation === 'upscale' ? undefined : job.resolution, quality,
+          task: job.operation === 'upscale' ? 'upscale' : undefined, imageSize: job.imageSize });
       const url = res?.data?.[0];
       if (!url) {
         throw new Error('The model did not return an image.');
@@ -419,7 +476,7 @@ const ImageStudio = () => {
 
   const submit = async (textOverride, operationOverride) => {
     const text = (textOverride ?? prompt).trim();
-    if (!text) return;
+    if (!text || lockedForJob) return;
     setError(null);
     const snapshot = { ...settings, envId: settings.envId || (settings.model ? modelsEnvId : '') };
     if (effectiveMode === 'create' && !operationOverride) {
@@ -445,6 +502,38 @@ const ImageStudio = () => {
       setPrompt('');
       if (promptRef.current) promptRef.current.style.height = '';
     }
+  };
+
+  const upscale = (size) => {
+    if (!current || lockedForJob) return;
+    setError(null);
+    const snapshot = { ...settings, envId: settings.envId || (settings.model ? modelsEnvId : '') };
+    enqueue({ operation: 'upscale', prompt: `Upscale to ${size}`, parentId: current.id, parentTitle: current.title,
+      settings: snapshot, imageSize: size, selectOnDone: true });
+    setUpscaleMode(false);
+  };
+
+  const pickObject = async ({ x, y }) => {
+    if (!current || selectBusy) return;
+    setSelecting(false);
+    setSelectBusy(true);
+    setError(null);
+    try {
+      const envId = settings.envId || modelsEnvId;
+      const model = activeModel?.model;
+      const res = await studio.editImage({ prompt: 'Select the object', mediaId: current.id, envId, model,
+        task: 'select', point: `${x.toFixed(4)},${y.toFixed(4)}` });
+      const url = res?.data?.[0];
+      if (!url) throw new Error('The model did not return a selection.');
+      const found = await maskRef.current?.loadMask(url);
+      if (!found) setError('Nothing was found there. Click right on the object, or paint it.');
+      const cost = priceOf(model, res.usage);
+      setSessionCost(total => total + cost);
+    }
+    catch (err) {
+      setError(err.message);
+    }
+    setSelectBusy(false);
   };
 
   const startNew = () => {
@@ -524,7 +613,7 @@ const ImageStudio = () => {
       else if (e.metaKey || e.ctrlKey || e.altKey) {
         return;
       }
-      else if (e.key === 'b' && canEdit) {
+      else if (e.key === 'b' && canMask) {
         setCompare(false);
         setErasing(false);
         setMaskMode(m => !m);
@@ -545,7 +634,7 @@ const ImageStudio = () => {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [current, canEdit, maskMode, parent]);
+  }, [current, canEdit, canMask, maskMode, parent]);
 
   const elapsed = (job) => job.startedAt ? `${Math.max(0, Math.round((now - job.startedAt) / 1000))}s` : 'queued';
   const threadJobs = currentThread ? jobs.filter(j => j.parentId && currentThread.items.some(i => i.id === j.parentId)) : [];
@@ -553,9 +642,12 @@ const ImageStudio = () => {
   const jobOnCurrent = jobs.find(j => j.parentId && j.parentId === currentId);
   const ideas = (presets || []).filter(t => t.prompt).slice(0, 6);
 
+  const lockedForJob = effectiveMode === 'edit' && !!jobOnCurrent;
   const placeholder = effectiveMode === 'create'
     ? 'Describe the image you want to create…'
-    : maskMode
+    : lockedForJob
+      ? 'Working on this image… Pick "New image" to start another one meanwhile.'
+      : maskMode
       ? 'Describe what goes in the painted area…'
       : 'Describe a change: warmer light, no car…';
 
@@ -578,7 +670,7 @@ const ImageStudio = () => {
         </span>}
       </div>}
       <div className="mwai-input-row">
-        <textarea ref={promptRef} rows={1} value={prompt} placeholder={placeholder}
+        <textarea ref={promptRef} rows={1} value={prompt} placeholder={placeholder} disabled={lockedForJob}
           onChange={(e) => {
             setPrompt(e.target.value);
             e.target.style.height = 'auto';
@@ -594,7 +686,7 @@ const ImageStudio = () => {
           onChange={(e) => setCount(Number(e.target.value))}>
           {[ 1, 2, 3, 4 ].map(n => <option key={n} value={n}>{n === 1 ? '1 image' : `${n} images`}</option>)}
         </select>
-        <button type="button" className="mwai-send" disabled={!prompt.trim()} onClick={() => submit()}
+        <button type="button" className="mwai-send" disabled={!prompt.trim() || lockedForJob} onClick={() => submit()}
           title="Generate (⌘ Enter)">
           <ArrowUp size={18} />
         </button>
@@ -639,11 +731,13 @@ const ImageStudio = () => {
   const jsxStage = current && (<>
     <div className="mwai-toolbar">
       <span className="mwai-chip">v{versionIndex(current.id) + 1} · {OPERATION_LABELS[current.operation] || 'Edit'}</span>
-      <ToolButton icon={Brush} label="Brush" shortcut="B" active={maskMode} disabled={!canEdit}
-        onClick={() => { setCompare(false); setMaskMode(m => !m); }} />
+      <ToolButton icon={Brush} label="Brush" shortcut="B" active={maskMode} disabled={!canMask}
+        onClick={() => { setCompare(false); setUpscaleMode(false); setMaskMode(m => !m); }} />
       <ToolButton icon={SplitSquareHorizontal} label="Compare" shortcut="C" active={compare} disabled={!parent}
-        onClick={() => { setMaskMode(false); setCompare(x => !x); }} />
-      <ToolButton icon={Layers} label="Variations" disabled={!canEdit}
+        onClick={() => { setMaskMode(false); setUpscaleMode(false); setCompare(x => !x); }} />
+      {canUpscale && <ToolButton icon={Maximize2} label="Upscale" active={upscaleMode} disabled={lockedForJob}
+        onClick={() => { setMaskMode(false); setCompare(false); setUpscaleMode(u => !u); }} />}
+      <ToolButton icon={Layers} label="Variations" disabled={!canEdit || lockedForJob}
         onClick={() => submit(VARIATION_PROMPT, 'variation')} />
     </div>
 
@@ -653,20 +747,35 @@ const ImageStudio = () => {
       </a>
     </div>
 
+    {upscaleMode && currentDims && <div className="mwai-maskbar mwai-upscalebar">
+      <span className="mwai-upscale-now">Now {currentDims.w}×{currentDims.h}</span>
+      {[ '2K', '4K', '8K' ].map(size => {
+        const tooSmall = size === '8K' && currentDims.w * currentDims.h < 2100000 && Math.max(currentDims.w, currentDims.h) <= 4096;
+        return <button key={size} type="button" disabled={tooSmall}
+          title={tooSmall ? 'Upscale to 2K or 4K first' : `Enlarge to ${size}`}
+          onClick={() => upscale(size)}>{size}</button>;
+      })}
+      <span className="mwai-upscale-hint">Up to 4× per step</span>
+    </div>}
+
     {maskMode && <div className="mwai-maskbar">
-      <button type="button" className={!erasing ? 'on' : ''} onClick={() => setErasing(false)}><Brush size={14} /> Paint</button>
-      <button type="button" className={erasing ? 'on' : ''} onClick={() => setErasing(true)}><Eraser size={14} /> Erase</button>
+      <button type="button" className={!erasing && !selecting ? 'on' : ''} onClick={() => { setSelecting(false); setErasing(false); }}><Brush size={14} /> Paint</button>
+      <button type="button" className={erasing && !selecting ? 'on' : ''} onClick={() => { setSelecting(false); setErasing(true); }}><Eraser size={14} /> Erase</button>
       <input type="range" min={8} max={200} value={brushSize} title={`Brush size ([ and ])`}
         onChange={(e) => setBrushSize(Number(e.target.value))} />
       <button type="button" onClick={() => maskRef.current?.undo()} title="Undo (⌘ Z)"><Undo2 size={14} /></button>
       <button type="button" onClick={() => maskRef.current?.clear()}>Clear</button>
+      {canSelect && <button type="button" className={selecting ? 'on' : ''} disabled={selectBusy}
+        title="Click an object in the image to select it" onClick={() => setSelecting(s => !s)}>
+        {selectBusy ? <Loader2 size={14} className="mwai-spin" /> : <MousePointerClick size={14} />}
+        {selectBusy ? ' Selecting…' : ' Select'}
+      </button>}
     </div>}
 
     <div className="mwai-canvas" ref={canvasRef}>
       <div className="mwai-frame" style={fitted || { visibility: 'hidden' }}>
         <img key={current.id} src={current.url} alt={current.alt || ''} draggable={false}
           className={maskMode || compare ? '' : 'mwai-zoomable'}
-          title={maskMode || compare ? undefined : 'Click to see it full size'}
           onClick={() => { if (!maskMode && !compare) setZoomed(true); }}
           onLoad={(e) => {
             const { naturalWidth: w, naturalHeight: h } = e.currentTarget;
@@ -674,7 +783,7 @@ const ImageStudio = () => {
           }} />
         {compare && parent && <CompareOverlay before={parent.url} />}
         {maskMode && currentDims && <MaskCanvas ref={maskRef} naturalWidth={currentDims.w} naturalHeight={currentDims.h}
-          brushSize={brushSize} erasing={erasing} onChange={setHasMask} />}
+          brushSize={brushSize} erasing={erasing} selecting={selecting} onPick={pickObject} onChange={setHasMask} />}
         {jobOnCurrent && <div className="mwai-working">
           <Loader2 size={14} className="mwai-spin" />
           <span>Working on it · {elapsed(jobOnCurrent)}</span>
@@ -794,14 +903,15 @@ const ImageStudio = () => {
         <NekoSelect scrolldown name="model" value={settings.model || ''}
           onChange={(value) => updateSettings({ model: value, resolution: '', quality: '' })}>
           <NekoOption value="" label={`Default${getModel(defaultModel) ? ` (${getModel(defaultModel).rawName || defaultModel})` : ''}`} />
-          {imageModels.map(m => <NekoOption key={m.model} value={m.model} label={m.rawName || m.model} />)}
+          {studioModels.map(m => <NekoOption key={m.model} value={m.model} label={m.rawName || m.model}
+            description={describeModel(m)} />)}
         </NekoSelect>
         {activeModel?.resolutions?.length > 0 && <>
           <label>Size</label>
           <NekoSelect scrolldown name="resolution" value={settings.resolution || ''}
             onChange={(value) => updateSettings({ resolution: value })}>
-            <NekoOption value="" label="Auto (matches the photo)" />
-            {activeModel.resolutions.map(r => <NekoOption key={r.name} value={r.name} label={r.label} />)}
+            <NekoOption value="" label={currentDims ? sizeLabel(`${currentDims.w}x${currentDims.h}`, 'Auto (matches the photo)') : 'Auto (matches the photo)'} />
+            {activeModel.resolutions.map(r => <NekoOption key={r.name} value={r.name} label={sizeLabel(r.name, r.label)} />)}
           </NekoSelect>
         </>}
         {activeModel?.qualities?.length > 0 && <>
@@ -812,109 +922,4 @@ const ImageStudio = () => {
             {activeModel.qualities.map(q => <NekoOption key={q.name} value={q.name} label={q.label} />)}
           </NekoSelect>
         </>}
-        {activeModel && !canEdit && <p className="mwai-note">This model creates images but cannot edit them.</p>}
-        {sessionCost > 0 && <p className="mwai-note">This session: <b>${sessionCost.toFixed(3)}</b> (estimate)</p>}
-      </div>
-    </section>
-  );
-
-  return (
-    <NekoPage>
-      <AdminPageFit />
-      <AiNekoHeader title="Image Studio" />
-      {envIssue && <div style={{ padding: '0 20px 12px' }}><AiEnvSetupMessage options={options} /></div>}
-      <StyledStudio>
-        <aside className="mwai-panel mwai-threads">
-          <div className="mwai-panel-head">
-            <span>Your images</span>
-            <button type="button" className="mwai-icon-btn" title="Start something new" onClick={startNew}>
-              <Plus size={16} />
-            </button>
-          </div>
-          <div className="mwai-thread-list">
-            {createJobs.map(job => <div key={job.key} className="mwai-thread pending">
-              <div className="mwai-shimmer" />
-              <span className="mwai-thread-text">
-                <span className="mwai-thread-title">{job.prompt}</span>
-                <span className="mwai-thread-meta">Creating · {elapsed(job)}</span>
-              </span>
-            </div>)}
-            {threads.map(t => {
-              const last = t.items[t.items.length - 1];
-              const active = currentThread?.rootId === t.rootId;
-              return (
-                <button type="button" key={t.rootId} className={`mwai-thread${active ? ' active' : ''}`}
-                  onClick={() => setCurrentId(last.id)}>
-                  <img src={last.url} alt="" loading="lazy" />
-                  <span className="mwai-thread-text">
-                    <span className="mwai-thread-title">{labelOf(t.root)}</span>
-                    <span className="mwai-thread-meta">
-                      {t.items.length} {t.items.length > 1 ? 'versions' : 'version'} · {timeAgo(t.updatedAt)}
-                    </span>
-                  </span>
-                </button>
-              );
-            })}
-            {!loading && !threads.length && !createJobs.length && <p className="mwai-note">
-              Your images and all their versions will be kept here.
-            </p>}
-          </div>
-          <div className="mwai-thread-actions">
-            <button type="button" onClick={() => openLibrary(true)}><Upload size={14} /> Upload</button>
-            <button type="button" onClick={() => openLibrary(false)}><Images size={14} /> Library</button>
-          </div>
-        </aside>
-
-        <main className={`mwai-stage${dragging ? ' dragging' : ''}${current ? '' : ' empty'}`}
-          onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
-          onDragLeave={(e) => { if (e.currentTarget === e.target) setDragging(false); }}
-          onDrop={onDrop}>
-          {current ? jsxStage : jsxStart}
-          {jsxComposer}
-          {dragging && <div className="mwai-drop-hint"><Upload size={28} /> Drop the photo to start editing</div>}
-        </main>
-
-        <aside className="mwai-panel mwai-side">
-          {jsxVersions}
-          {jsxSave}
-          {jsxSettings}
-          {jsxPresets}
-        </aside>
-
-        {zoomed && current && <div className="mwai-lightbox" onClick={() => setZoomed(false)}>
-          <img src={current.url} alt={current.alt || ''} />
-          <button type="button" className="mwai-lightbox-close" title="Close (Esc)">
-            <X size={18} />
-          </button>
-        </div>}
-      </StyledStudio>
-
-      <NekoModal isOpen={!!presetModal}
-        onRequestClose={() => setPresetModal(null)}
-        title="Save as a new preset"
-        content={<>
-          <p style={{ marginTop: 0 }}>The prompt, the model, the size and the quality are saved together.</p>
-          <NekoInput value={presetModal?.name || ''} placeholder="Name, like Blog headers"
-            onChange={(value) => setPresetModal({ name: value })} onEnter={savePresetAsNew} />
-        </>}
-        okButton={{ label: 'Save', disabled: !presetModal?.name?.trim(), onClick: savePresetAsNew }}
-        cancelButton={{ onClick: () => setPresetModal(null) }}
-      />
-
-      <NekoModal isOpen={!!discardId}
-        onRequestClose={() => setDiscardId(null)}
-        title={nodes.get(discardId)?.isSource ? 'Remove from the Studio' : 'Discard this version'}
-        content={<p style={{ margin: 0 }}>
-          {nodes.get(discardId)?.isSource
-            ? 'The photo stays in your Media Library, it only disappears from this list.'
-            : 'The image file is deleted. Versions made from it stay in the history.'}
-        </p>}
-        okButton={{ label: nodes.get(discardId)?.isSource ? 'Remove' : 'Discard', className: 'danger', onClick: discard }}
-        cancelButton={{ onClick: () => setDiscardId(null) }}
-      />
-    </NekoPage>
-  );
-};
-
-export default ImageStudio;
-```
+        {activeModel && !canEdit && <p className="mwai-note">This model cre

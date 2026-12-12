@@ -25,6 +25,7 @@ class Meow_MWAI_Admin extends MeowKit_MWAI_Admin {
 
       if ( $can_access_settings ) {
         add_action( 'admin_menu', [ $this, 'app_menu' ] );
+        add_action( 'admin_init', [ $this, 'review_moments' ] );
       }
 
       add_action( 'admin_notices', [ $this, 'mcp_onboarding_notice' ] );
@@ -645,6 +646,33 @@ class Meow_MWAI_Admin extends MeowKit_MWAI_Admin {
     $how = __( 'In AI Engine → Chatbots, switch their Mode to Chat and paste the prompt\'s text into Instructions.', 'ai-engine' );
     echo '<div class="notice ' . ( $over ? 'notice-error' : 'notice-warning' ) . '"><p><strong>'
       . esc_html( $title ) . '</strong> ' . esc_html( $text ) . ' ' . esc_html( $how ) . '</p></div>';
+  }
+
+  // Checks the chatbot and Knowledge moments once a day, in the admin only: counting on every
+  // chatbot reply would add a write to each answer.
+  public function review_moments() {
+    if ( get_transient( 'mwai_review_moments_checked' ) ) {
+      return;
+    }
+    set_transient( 'mwai_review_moments_checked', 1, DAY_IN_SECONDS );
+    global $wpdb;
+    $done = get_option( 'mwai_review_moments', [] );
+    $done = is_array( $done ) ? $done : [];
+    $exists = function ( $table ) use ( $wpdb ) {
+      return $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) ) === $table;
+    };
+    $chats = $wpdb->prefix . 'mwai_chats';
+    if ( empty( $done['chatbot'] ) && $exists( $chats ) && (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$chats}" ) >= 100 ) {
+      Meow_MWAI_Core::bring_review_forward( 'chatbot' );
+    }
+    $vectors = $wpdb->prefix . 'mwai_vectors';
+    if ( empty( $done['knowledge'] ) && $exists( $vectors ) ) {
+      $ok = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$vectors} WHERE status = 'ok'" );
+      $errors = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$vectors} WHERE status = 'error'" );
+      if ( $ok >= 20 && $errors === 0 ) {
+        Meow_MWAI_Core::bring_review_forward( 'knowledge' );
+      }
+    }
   }
 
   /**

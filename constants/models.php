@@ -1102,7 +1102,7 @@ define( 'MWAI_OPENAI_MODELS', [
     ],
     'unit' => 1 / 1000000,
     'finetune' => false,
-    'tags' => ['core', 'image', 'image-edit', 'responses']
+    'tags' => ['core', 'image', 'image-edit', 'image-mask', 'responses']
   ],
   [
     'model' => 'gpt-image-2.6-flare',
@@ -1140,7 +1140,7 @@ define( 'MWAI_OPENAI_MODELS', [
     ],
     'unit' => 1 / 1000000,
     'finetune' => false,
-    'tags' => ['core', 'image', 'image-edit', 'responses']
+    'tags' => ['core', 'image', 'image-edit', 'image-mask', 'responses']
   ],
   // GPT Image 2.5 (2026-09-10): Sunburst is tuned for editing precision, Flare for fast everyday
   // generation. Both add the xhigh and max quality levels and bill at GPT Image 2 token rates.
@@ -1180,7 +1180,7 @@ define( 'MWAI_OPENAI_MODELS', [
     ],
     'unit' => 1 / 1000000,
     'finetune' => false,
-    'tags' => ['core', 'image', 'image-edit', 'responses']
+    'tags' => ['core', 'image', 'image-edit', 'image-mask', 'responses']
   ],
   [
     'model' => 'gpt-image-2.5-flare',
@@ -1218,7 +1218,7 @@ define( 'MWAI_OPENAI_MODELS', [
     ],
     'unit' => 1 / 1000000,
     'finetune' => false,
-    'tags' => ['core', 'image', 'image-edit', 'responses']
+    'tags' => ['core', 'image', 'image-edit', 'image-mask', 'responses']
   ],
   [
     'model' => 'gpt-image-2',
@@ -1254,7 +1254,7 @@ define( 'MWAI_OPENAI_MODELS', [
     ],
     'unit' => 1 / 1000000,
     'finetune' => false,
-    'tags' => ['core', 'image', 'image-edit', 'responses', 'deprecated']
+    'tags' => ['core', 'image', 'image-edit', 'image-mask', 'responses', 'deprecated']
   ],
   [
     'model' => 'gpt-image-1.5',
@@ -1291,7 +1291,7 @@ define( 'MWAI_OPENAI_MODELS', [
     'unit' => 1 / 1000000,
     'finetune' => false,
     // Shutdown: December 1, 2026.
-    'tags' => ['core', 'image', 'image-edit', 'responses', 'deprecated']
+    'tags' => ['core', 'image', 'image-edit', 'image-mask', 'responses', 'deprecated']
   ],
   [
     'model' => 'gpt-image-1',
@@ -1328,7 +1328,7 @@ define( 'MWAI_OPENAI_MODELS', [
     'unit' => 1 / 1000000,
     'finetune' => false,
     // Shutdown: October 23, 2026.
-    'tags' => ['core', 'image', 'image-edit', 'responses', 'deprecated']
+    'tags' => ['core', 'image', 'image-edit', 'image-mask', 'responses', 'deprecated']
   ],
   [
     'model' => 'gpt-image-1-mini',
@@ -1365,7 +1365,7 @@ define( 'MWAI_OPENAI_MODELS', [
     'unit' => 1 / 1000000,
     'finetune' => false,
     // Shutdown: December 1, 2026.
-    'tags' => ['core', 'image', 'image-edit', 'responses', 'deprecated']
+    'tags' => ['core', 'image', 'image-edit', 'image-mask', 'responses', 'deprecated']
   ],
   /*
     Sora 2

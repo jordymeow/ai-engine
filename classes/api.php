@@ -982,6 +982,95 @@ class Meow_MWAI_API {
   }
 
   /**
+  * Enlarges an image of the Media Library until it is at least $minWidth x $minHeight, with a
+  * model that can upscale (tag image-upscale: Nano Banana 3 today). Models grow an image up to 4x
+  * per step, so a small photo can take two or three. Used by Perfect Images.
+  *
+  * $params: envId and model to force one, scope (default 'upscale').
+  * Returns [ 'path' => a temporary file (the caller moves or deletes it), 'width', 'height',
+  * 'steps', 'model' ]. Throws when no model can upscale, or when the image is already large enough.
+  */
+  public function upscaleImage( $mediaId, $minWidth = 0, $minHeight = 0, $params = [] ) {
+    global $mwai_core;
+    $path = get_attached_file( $mediaId );
+    if ( empty( $path ) || !file_exists( $path ) ) {
+      throw new Exception( 'The media cannot be found.' );
+    }
+    [ $envId, $model ] = $this->upscale_model( $params );
+    $size = @getimagesize( $path );
+    if ( !$size ) {
+      throw new Exception( 'This file is not an image AI Engine can read.' );
+    }
+    [ $w, $h ] = $size;
+    if ( $w >= $minWidth && $h >= $minHeight ) {
+      throw new Exception( "The image is already {$w}x{$h}, as large as needed." );
+    }
+    $current = $path;
+    $steps = 0;
+    while ( ( $w < $minWidth || $h < $minHeight ) && $steps < 3 ) {
+      $need = max( $minWidth / $w, $minHeight / $h ) * max( $w, $h );
+      // Asked for 2K, a small photo only doubles; asked for 4K, it grows 4x in one step for the same
+      // price. 8K takes a source over about 2.1 MP (Google's rule), so a small image goes to 4K first.
+      $long = max( $w, $h );
+      $target = $need <= 2048 && $need <= 2 * $long ? '2K' : ( $need <= 4096 || $w * $h < 2100000 ? '4K' : '8K' );
+      $query = new Meow_MWAI_Query_EditImage( 'Upscale' );
+      $query->inject_params( [ 'envId' => $envId, 'model' => $model, 'task' => 'upscale', 'imageSize' => $target,
+        'scope' => $params['scope'] ?? 'upscale', 'localDownload' => null ] );
+      $query->add_file( Meow_MWAI_Query_DroppedFile::from_path( $current, 'analysis' ) );
+      $result = (string) $mwai_core->run_query( $query )->result;
+      $next = wp_tempnam( 'mwai-upscale' );
+      if ( strpos( $result, 'data:' ) === 0 ) {
+        file_put_contents( $next, base64_decode( substr( $result, strpos( $result, ',' ) + 1 ) ) );
+      }
+      else {
+        require_once ABSPATH . 'wp-admin/includes/file.php';
+        $downloaded = download_url( $result );
+        if ( is_wp_error( $downloaded ) ) {
+          throw new Exception( 'The upscaled image could not be downloaded: ' . $downloaded->get_error_message() );
+        }
+        rename( $downloaded, $next );
+      }
+      $grown = @getimagesize( $next );
+      if ( $current !== $path ) {
+        @unlink( $current );
+      }
+      $current = $next;
+      $steps++;
+      if ( !$grown || $grown[0] <= $w ) {
+        break;
+      }
+      [ $w, $h ] = $grown;
+    }
+    return [ 'path' => $current, 'width' => $w, 'height' => $h, 'steps' => $steps, 'model' => $model ];
+  }
+
+  // The environment and model to upscale with: the ones given, or the first model tagged
+  // image-upscale in an environment that exists, the default image environment first.
+  private function upscale_model( array $params ): array {
+    global $mwai_core;
+    if ( !empty( $params['envId'] ) && !empty( $params['model'] ) ) {
+      return [ $params['envId'], $params['model'] ];
+    }
+    $envIds = array_column( (array) $mwai_core->get_option( 'ai_envs' ), 'id' );
+    $preferred = $mwai_core->get_option( 'ai_images_default_env' );
+    $found = [];
+    foreach ( (array) $mwai_core->get_option( 'ai_models' ) as $m ) {
+      if ( in_array( 'image-upscale', $m['tags'] ?? [], true ) && in_array( $m['envId'] ?? '', $envIds, true ) ) {
+        $found[] = [ $m['envId'], $m['model'] ];
+      }
+    }
+    foreach ( $found as $pair ) {
+      if ( $pair[0] === $preferred ) {
+        return $pair;
+      }
+    }
+    if ( $found ) {
+      return $found[0];
+    }
+    throw new Exception( 'No AI model that can upscale is set up in AI Engine. Add a Google environment, then Refresh Models, to use Nano Banana 3.' );
+  }
+
+  /**
   * Generates an image relevant to the text.
   */
   public function imageQueryForMediaLibrary( $message, $params = [], $postId = null ) {

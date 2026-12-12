@@ -1952,21 +1952,10 @@ class Meow_MWAI_Labs_MCP {
     return [ 'text' => $result['message'] . ' (change #' . $id . ')', 'changeIds' => $result['changeIds'] ];
   }
 
-  // A real tool call is the moment MCP has proven itself, so the review notice
-  // (common/ratings.php) shows two days later instead of weeks. A dismissed or
-  // completed notice is dated years ahead and is left alone.
-  // Once per site only: this ran on every tool call, so "Later" (two to six weeks) was pulled
-  // back to two days by the next call, and the ask kept returning for people who use MCP daily.
+  // A real tool call is the moment MCP has proven itself: the review line comes two days later
+  // instead of weeks, once per site (Meow_MWAI_Core::bring_review_forward()).
   private function bring_review_notice_forward() {
-    if ( get_option( 'mwai_review_brought_forward' ) ) {
-      return;
-    }
-    update_option( 'mwai_review_brought_forward', time(), true );
-    $date = (int) get_option( 'mwai_rating_date' );
-    $soon = time() + 2 * DAY_IN_SECONDS;
-    if ( empty( $date ) || ( $date > $soon && $date < time() + YEAR_IN_SECONDS ) ) {
-      update_option( 'mwai_rating_date', $soon, false );
-    }
+    Meow_MWAI_Core::bring_review_forward( 'mcp' );
   }
   // The day MCP last did real work. Pro's update check reports whether that was within 30 days,
   // the only way we can tell how many sites actually use MCP. Written once a day at most.

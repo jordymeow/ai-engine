@@ -1,5 +1,5 @@
-// Previous: 3.8.9
-// Current: 3.9.0
+// Previous: 3.9.0
+// Current: 4.0.1
 
 ```javascript
 import { nekoFetch } from '@neko-ui';
@@ -32,11 +32,11 @@ const generateImage = ({ prompt, envId, model, resolution, quality, signal }) =>
   ...clean({ envId, model, resolution, quality })
 }, signal);
 
-const editImage = async ({ prompt, mediaId, mask, envId, model, resolution, quality, signal }) => {
+const editImage = async ({ prompt, mediaId, mask, envId, model, resolution, quality, task, imageSize, point, signal }) => {
   const form = new FormData();
   const fields = clean({
     scope: 'admin-tools', session, message: prompt, mediaId, maxResults: 1,
-    local_download: 'null', envId, model, resolution, quality
+    local_download: 'null', envId, model, resolution, quality, task, imageSize, point
   });
   Object.entries(fields).forEach(([key, value]) => form.append(key, String(value)));
   if (mask) {

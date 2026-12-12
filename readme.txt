@@ -5,7 +5,7 @@ Donate link: https://www.patreon.com/meowapps
 Requires at least: 6.0
 Tested up to: 7.2
 Requires PHP: 8.1
-Stable tag: 4.0.0
+Stable tag: 4.0.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -242,6 +242,17 @@ Start with the [Basics guide](https://ai.thehiddendocs.com/basics/) for installa
 Report security vulnerabilities through the [Patchstack Vulnerability Disclosure Program](https://patchstack.com/database/vdp/9e5fbbbc-964a-4204-8bc0-198f21284efd).
 
 == Changelog ==
+
+= 4.0.1 (2026/12/12) =
+* Add: Image Studio: Nano Banana 3 support, editing with Google models, the photo's shape kept, plus Upscale and Select object.
+* Add: API: new $mwai->upscaleImage() to upscale a Media Library image.
+* Add: Replies now carry the provider's full usage block and service tier, readable on mwai_ai_reply (OpenAI first) (thanks PrimalMogul AI).
+* Update: Dashboard: new look for the Meow Apps dashboard, with ideas for your site and a speed test it remembers.
+* Update: Limits: administrators see why the chatbot went to sleep on the site-wide limit, and Realtime checks run after every reply (thanks Phanny Ngo, Stephen Barnett).
+* Update: Knowledge: warning when Min Score is above 50%, and a note asking Gemini users to refresh their Google models for embeddings.
+* Fix: Chatbot: the input stays at the bottom when the chatbot is taller than its messages.
+* Fix: Knowledge: Qdrant environments and network sites sharing one collection no longer see, pull or delete each other's entries.
+* Fix: Streamed OpenAI replies cut short keep their usage, and the final event sets the response ID, model and tier (thanks PrimalMogul AI).
 
 = 4.0.0 (2026/12/10) =
 * Fix: Security: Image errors no longer show server paths to visitors, MCP post meta hides secrets, the vision tool only reads images from the uploads folder, and run-php stays restricted (thanks John Pozadzides).

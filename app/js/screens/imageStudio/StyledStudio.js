@@ -1,7 +1,7 @@
-// Previous: none
-// Current: 3.7.9
+// Previous: 3.7.9
+// Current: 4.0.1
 
-```javascript
+```js
 import Styled from 'styled-components';
 
 const StyledStudio = Styled.div`
@@ -670,9 +670,26 @@ const StyledStudio = Styled.div`
 
   .mwai-form-actions {
     display: flex;
-    justify-content: flex-end;
     gap: 6px;
     margin-top: 10px;
+
+    & > * { flex: 1; }
+    button { width: 100%; justify-content: center; }
+  }
+
+  .mwai-ratio-label { display: inline-flex; align-items: center; gap: 10px; }
+  .mwai-ratio {
+    display: inline-block;
+    flex-shrink: 0;
+    border: 1.5px solid currentColor;
+    border-radius: 2px;
+    opacity: 0.6;
+  }
+
+  .mwai-upscalebar {
+    .mwai-upscale-now { padding: 0 8px; font-size: 12px; opacity: 0.8; }
+    .mwai-upscale-hint { padding: 0 8px; font-size: 11px; opacity: 0.6; }
+    button:disabled { opacity: 0.35; cursor: not-allowed; }
   }
 
   .mwai-saved {
