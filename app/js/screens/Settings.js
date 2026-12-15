@@ -1,5 +1,5 @@
-// Previous: 4.0.0
-// Current: 4.0.1
+// Previous: 4.0.1
+// Current: 4.0.2
 
 ```javascript
 // React & Vendor Libs
@@ -335,7 +335,7 @@ const Settings = () => {
   const isEnvConfigured = (envValue, modelValue, modelsList) => {
     if (!envValue || !modelValue) return false;
     if (!modelsList || modelsList.length === 0) return false;
-    return modelsList.some(m => m.model == modelValue);
+    return modelsList.some(m => m.model === modelValue);
   };
 
   const busy = busyAction;
@@ -928,5 +928,4 @@ const Settings = () => {
 
   const jsxKnowledge =
     <NekoSettings title={<>{i18n.COMMON.KNOWLEDGE}</>}>
-      <NekoCheckbox name="module_embeddings" label={i18n.COMMON.ENABLE} value="1"
-        checked={module_embeddings} requirePro={true}
+      <NekoCheckbox name="module_embe

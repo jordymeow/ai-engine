@@ -1,5 +1,5 @@
-// Previous: 3.9.3
-// Current: 3.9.8
+// Previous: 3.9.8
+// Current: 4.0.2
 
 ```javascript
 // DashboardCards.js
@@ -20,6 +20,7 @@ import DashboardWelcome from '@app/components/DashboardWelcome';
 import StatTiles from '@app/components/StatTiles';
 import { settingsUrl } from '@app/helpers/adminNavigation';
 import useUsageSummary from '@app/helpers/useUsageSummary';
+import { connectionRows } from '@app/helpers/mcpConnections';
 
 const { __, _n, sprintf } = wp.i18n;
 
@@ -341,12 +342,12 @@ const ProvidersCard = ({ options, defaultModels, fastModels, compact = false, ro
     const engine = engineByType[env.type];
     if (!engine) return __( 'Add-on missing', 'ai-engine' );
     const needsKey = Array.isArray(engine.inputs) && engine.inputs.includes('apikey');
-    if (needsKey && !(env.apikey && env.apikey.length >= 0)) return __( 'No API key yet', 'ai-engine' );
+    if (needsKey && !(env.apikey && env.apikey.length > 0)) return __( 'No API key yet', 'ai-engine' );
     return null;
   };
   const modelCheck = (modelId, list) => {
     if (!modelId) return { text: __( 'No model chosen', 'ai-engine' ), warn: true };
-    const m = (list || []).find(x => x.model == modelId);
+    const m = (list || []).find(x => x.model === modelId);
     const named = typeof m?.name === 'string' && m.name && m.name !== modelId;
     const label = named ? m.name : prettyModel(modelId);
     if (list && list.length && !m) return { text: sprintf( __( '%1$s not available', 'ai-engine' ), modelId ), warn: true };
@@ -374,7 +375,7 @@ const ProvidersCard = ({ options, defaultModels, fastModels, compact = false, ro
                 <a key={kind} className="role empty" href={manageUrl}>
                   <span className="role-logo"><Icon size={18} strokeWidth={2} /></span>
                   <span className="role-text">
-                    <span className="role-kind" style={{ color: '#9ca3af' }}><Icon size={11} strokeWidth={2.6} />{ sprintf( __( '%1$s model', 'ai-engine' ), kind )}</span>
+                    <span className="role-kind" style={{ color: '#9ca3af' }}><Icon size={11} strokeWidth={2.6} />{sprintf( __( '%1$s model', 'ai-engine' ), kind )}</span>
                     <span className="role-model">{__( 'Not chosen yet', 'ai-engine' )}</span>
                     <span className="role-provider">{envs.length ? __( 'Pick one →', 'ai-engine' ) : __( 'Add a provider first →', 'ai-engine' )}</span>
                   </span>
@@ -391,7 +392,7 @@ const ProvidersCard = ({ options, defaultModels, fastModels, compact = false, ro
                 style={{ '--_brand': brand.color }} title={env.name}>
                 <span className={`role-logo${logo && isFullIcon(env.type) ? ' full' : ''}`}>{logo ? <img src={logo} alt="" /> : brand.label}</span>
                 <span className="role-text">
-                  <span className="role-kind"><Icon size={11} strokeWidth={2.6} />{ sprintf( __( '%1$s model', 'ai-engine' ), kind )}</span>
+                  <span className="role-kind"><Icon size={11} strokeWidth={2.6} />{sprintf( __( '%1$s model', 'ai-engine' ), kind )}</span>
                   <span className="role-model" title={model.id}>{model.text}</span>
                   <span className="role-provider">{issue || sprintf( __( 'via %1$s', 'ai-engine' ), env.name || providerName(env) )}</span>
                 </span>
@@ -447,17 +448,14 @@ const fetchWithNonce = async ( url ) => {
   return res.json();
 };
 
-const AssistantsCard = () => {
+const AssistantsCard = ( { options } ) => {
   const { data: appsData } = useQuery( { queryKey: [ 'mcp-oauth-apps' ], queryFn: () => fetchWithNonce( `${restUrl}/mcp/v1/oauth/apps` ) } );
   const { data: usageData } = useQuery( { queryKey: [ 'mcp-board-usage' ], queryFn: () => fetchWithNonce( `${apiUrl}/mcp/usage?days=7` ) } );
-  const apps = ( appsData?.apps || [] ).filter( a => a.access !== 'none' );
+  const rows = connectionRows( appsData?.apps || [], usageData?.usage?.assistants, !!options?.mcp_bearer_token );
   const calls = usageData?.usage?.calls || 0;
   const perDay = usageData?.usage?.perDay || [];
   const peak = Math.max( 1, ...perDay.map( d => d.calls ) );
-  const byName = {};
-  apps.forEach( a => { const { name } = assistantOf( a.client_name || '' ); byName[name] = ( byName[name] || 0 ) + 1; } );
-  ( usageData?.usage?.assistants || [] ).forEach( a => { const { name } = assistantOf( a.name ); byName[name] = byName[name] || 0; } );
-  const names = Object.keys( byName ).slice( 0, 4 );
+  const names = [ ...new Set( rows.map( r => assistantOf( r.name ).name ) ) ].slice( 0, 4 );
   const mcpUrl = settingsUrl( 'mcp' );
   return (
     <Card style={{ '--_brand': ASSISTANT_ORANGE }}>
@@ -473,7 +471,7 @@ const AssistantsCard = () => {
           </a>
         ) : <>
           <StatTiles items={[
-            { icon: Plug, tone: 'orange', value: apps.length, label: _n( 'connection', 'connections', apps.length, 'ai-engine' ) },
+            { icon: Plug, tone: 'orange', value: rows.length, label: _n( 'connection', 'connections', rows.length, 'ai-engine' ) },
             { icon: Activity, tone: 'blue', value: calls, label: _n( 'tool call', 'tool calls', calls, 'ai-engine' ) },
           ]} />
           <div className="section-gap" style={{ height: 12 }} />
@@ -559,7 +557,7 @@ const VIS_HIDE_KEY = 'mwai-dashboard-hide-seo-example';
 
 const VisHero = ({ visits, score, period, gray }) => (
   <div className="vis-hero">
-    <div><strong>{visits.toLocaleString()}</strong><span>{ sprintf( __( 'AI bot visits, %1$s', 'ai-engine' ), period || __( '7 days', 'ai-engine' ) )}</span></div>
+    <div><strong>{visits.toLocaleString()}</strong><span>{sprintf( __( 'AI bot visits, %1$s', 'ai-engine' ), period || __( '7 days', 'ai-engine' ) )}</span></div>
     {score !== null && (
       <div className="vis-ring" title={__( 'Visibility score, out of 100', 'ai-engine' )}
         style={{ background: `conic-gradient(${gray ? '#d4d8de' : '#0d7df2'} ${score}%, rgba(15, 23, 42, ${gray ? 0.05 : 0.08}) 0)` }}>
@@ -630,7 +628,7 @@ const SeoCard = ({ options }) => {
     try { localStorage.setItem(VIS_HIDE_KEY, '1'); }
     catch (e) { }
   };
-  const showExample = !provider && !exampleHidden;
+  const showExample = !provider || exampleHidden;
   const installUrl = options?.seo_install_url || i18n.SEO_BLOCK.SEO_ENGINE_URL;
   const robotsLink = seoStats?.robots_url
     ? <a href={seoStats.robots_url}>robots.txt</a>
@@ -660,3 +658,6 @@ const SeoCard = ({ options }) => {
           </>
         )}
         {visits === null && provider && (
+          <div className="vis-slots">
+            <VisSlot tile={tiles.ai_bot_visits} label={__( 'Visits this week', 'ai-engine' )} />
+            <VisSlot tile

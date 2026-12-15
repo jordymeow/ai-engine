@@ -2553,6 +2553,29 @@ body > textarea[aria-hidden=true][tabindex="-1"] {
   flex: 1 1 auto;
   min-height: 0;
 }
+@media (pointer: coarse) {
+  .mwai-chatgpt-theme .mwai-reply .mwai-reply-actions:has(.mwai-speech-button) {
+    opacity: 1 !important;
+  }
+  .mwai-chatgpt-theme .mwai-reply-actions .mwai-speech-button {
+    width: 36px !important;
+    height: 36px !important;
+  }
+  .mwai-chatgpt-theme .mwai-reply-actions .mwai-speech-button svg {
+    width: 20px !important;
+    height: 20px !important;
+  }
+  .mwai-chatgpt-theme .mwai-input .mwai-microphone {
+    width: 40px !important;
+    height: 40px !important;
+    min-width: 40px !important;
+    min-height: 40px !important;
+  }
+  .mwai-chatgpt-theme .mwai-input .mwai-microphone svg {
+    width: 22px !important;
+    height: 22px !important;
+  }
+}
 .mwai-chatgpt-theme.mwai-window {
   position: fixed;
   right: 30px;
@@ -3499,6 +3522,7 @@ body > textarea[aria-hidden=true][tabindex="-1"] {
 }
 .mwai-chatgpt-theme .mwai-reply-actions .mwai-copy-button,
 .mwai-chatgpt-theme .mwai-reply-actions .mwai-download-button,
+.mwai-chatgpt-theme .mwai-reply-actions .mwai-speech-button,
 .mwai-chatgpt-theme .mwai-reply-actions .mwai-pdf-button {
   fill: var(--mwai-fontColor);
   padding: 3px 5px;
@@ -3510,6 +3534,7 @@ body > textarea[aria-hidden=true][tabindex="-1"] {
 }
 .mwai-chatgpt-theme .mwai-reply-actions .mwai-copy-button:hover,
 .mwai-chatgpt-theme .mwai-reply-actions .mwai-download-button:hover,
+.mwai-chatgpt-theme .mwai-reply-actions .mwai-speech-button:hover,
 .mwai-chatgpt-theme .mwai-reply-actions .mwai-pdf-button:hover {
   filter: brightness(1.2);
 }
@@ -3950,6 +3975,7 @@ body > textarea[aria-hidden=true][tabindex="-1"] {
 }
 .mwai-chatgpt-theme .mwai-reply.mwai-ai .mwai-reply-actions .mwai-copy-button,
 .mwai-chatgpt-theme .mwai-reply.mwai-ai .mwai-reply-actions .mwai-download-button,
+.mwai-chatgpt-theme .mwai-reply.mwai-ai .mwai-reply-actions .mwai-speech-button,
 .mwai-chatgpt-theme .mwai-reply.mwai-ai .mwai-reply-actions .mwai-pdf-button {
   background: transparent;
   padding: 0;
@@ -3965,6 +3991,7 @@ body > textarea[aria-hidden=true][tabindex="-1"] {
 }
 .mwai-chatgpt-theme .mwai-reply.mwai-ai .mwai-reply-actions .mwai-copy-button svg,
 .mwai-chatgpt-theme .mwai-reply.mwai-ai .mwai-reply-actions .mwai-download-button svg,
+.mwai-chatgpt-theme .mwai-reply.mwai-ai .mwai-reply-actions .mwai-speech-button svg,
 .mwai-chatgpt-theme .mwai-reply.mwai-ai .mwai-reply-actions .mwai-pdf-button svg {
   width: 18px;
   height: 18px;
@@ -3972,6 +3999,8 @@ body > textarea[aria-hidden=true][tabindex="-1"] {
 .mwai-chatgpt-theme .mwai-reply.mwai-ai .mwai-reply-actions .mwai-copy-button:hover, .mwai-chatgpt-theme .mwai-reply.mwai-ai .mwai-reply-actions .mwai-copy-button:focus-visible,
 .mwai-chatgpt-theme .mwai-reply.mwai-ai .mwai-reply-actions .mwai-download-button:hover,
 .mwai-chatgpt-theme .mwai-reply.mwai-ai .mwai-reply-actions .mwai-download-button:focus-visible,
+.mwai-chatgpt-theme .mwai-reply.mwai-ai .mwai-reply-actions .mwai-speech-button:hover,
+.mwai-chatgpt-theme .mwai-reply.mwai-ai .mwai-reply-actions .mwai-speech-button:focus-visible,
 .mwai-chatgpt-theme .mwai-reply.mwai-ai .mwai-reply-actions .mwai-pdf-button:hover,
 .mwai-chatgpt-theme .mwai-reply.mwai-ai .mwai-reply-actions .mwai-pdf-button:focus-visible {
   background: rgba(255, 255, 255, 0.1);
@@ -3980,6 +4009,7 @@ body > textarea[aria-hidden=true][tabindex="-1"] {
 }
 .mwai-chatgpt-theme .mwai-reply.mwai-ai .mwai-reply-actions .mwai-copy-button:focus-visible,
 .mwai-chatgpt-theme .mwai-reply.mwai-ai .mwai-reply-actions .mwai-download-button:focus-visible,
+.mwai-chatgpt-theme .mwai-reply.mwai-ai .mwai-reply-actions .mwai-speech-button:focus-visible,
 .mwai-chatgpt-theme .mwai-reply.mwai-ai .mwai-reply-actions .mwai-pdf-button:focus-visible {
   outline: 2px solid var(--mwai-accentColor);
   outline-offset: 1px;

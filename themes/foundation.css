@@ -2247,6 +2247,29 @@ body > textarea[aria-hidden=true][tabindex="-1"] {
   flex: 1 1 auto;
   min-height: 0;
 }
+@media (pointer: coarse) {
+  .mwai-foundation-theme .mwai-reply .mwai-reply-actions:has(.mwai-speech-button) {
+    opacity: 1 !important;
+  }
+  .mwai-foundation-theme .mwai-reply-actions .mwai-speech-button {
+    width: 36px !important;
+    height: 36px !important;
+  }
+  .mwai-foundation-theme .mwai-reply-actions .mwai-speech-button svg {
+    width: 20px !important;
+    height: 20px !important;
+  }
+  .mwai-foundation-theme .mwai-input .mwai-microphone {
+    width: 40px !important;
+    height: 40px !important;
+    min-width: 40px !important;
+    min-height: 40px !important;
+  }
+  .mwai-foundation-theme .mwai-input .mwai-microphone svg {
+    width: 22px !important;
+    height: 22px !important;
+  }
+}
 .mwai-foundation-theme.mwai-window {
   position: fixed;
   right: 30px;
@@ -3193,6 +3216,7 @@ body > textarea[aria-hidden=true][tabindex="-1"] {
 }
 .mwai-foundation-theme .mwai-reply-actions .mwai-copy-button,
 .mwai-foundation-theme .mwai-reply-actions .mwai-download-button,
+.mwai-foundation-theme .mwai-reply-actions .mwai-speech-button,
 .mwai-foundation-theme .mwai-reply-actions .mwai-pdf-button {
   fill: var(--mwai-fontColor);
   padding: 3px 5px;
@@ -3204,6 +3228,7 @@ body > textarea[aria-hidden=true][tabindex="-1"] {
 }
 .mwai-foundation-theme .mwai-reply-actions .mwai-copy-button:hover,
 .mwai-foundation-theme .mwai-reply-actions .mwai-download-button:hover,
+.mwai-foundation-theme .mwai-reply-actions .mwai-speech-button:hover,
 .mwai-foundation-theme .mwai-reply-actions .mwai-pdf-button:hover {
   filter: brightness(1.2);
 }

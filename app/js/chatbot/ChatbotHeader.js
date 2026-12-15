@@ -1,7 +1,16 @@
-// Previous: 3.8.1
-// Current: 3.9.9
+// Previous: 3.9.9
+// Current: 4.0.2
 
 ```jsx
+/**
+ * ChatbotHeader Component
+ * 
+ * Renders the chatbot header based on the selected header type.
+ * For standard headers, it renders inline. For custom headers (osx, terminal),
+ * it uses the modular header components from the ComponentRegistry.
+ */
+
+// React & Vendor Libs
 const { useMemo } = wp.element;
 
 import { isEmoji } from "@app/helpers";
@@ -9,6 +18,14 @@ import { useChatbotContext } from "./ChatbotContext";
 import { isURL, actionProps } from "./helpers";
 import { getComponent } from "./components/ComponentRegistry";
 
+/**
+ * Format avatar for display
+ * @param {string} aiName - AI name
+ * @param {string} pluginUrl - Plugin URL
+ * @param {string} iconUrl - Icon URL
+ * @param {string} aiAvatarUrl - AI Avatar URL
+ * @returns {JSX.Element} Formatted avatar element
+ */
 function formatAvatar(aiName, pluginUrl, iconUrl, aiAvatarUrl) {
   const getAvatarSrc = (url) => {
     if (isURL(url)) {
@@ -26,7 +43,7 @@ function formatAvatar(aiName, pluginUrl, iconUrl, aiAvatarUrl) {
   );
 
   const renderEmoji = (emoji) => (
-    <div className="mwai-avatar mwai-emoji" style={{ fontSize: '48px', lineHeight: '48px' }}>
+    <div className="mwai-avatar mwai-emoji" style={{ fontSize: '48px', lineHeight: '46px' }}>
       {emoji}
     </div>
   );
@@ -65,7 +82,7 @@ const ChatbotHeader = ({ onDragStart, onClose }) => {
     const avatarImage = timelessStyle ? formatAvatar(aiName, pluginUrl, iconUrl, aiAvatarUrl) : null;
     const finalHeaderSubtitle = headerSubtitle === null || headerSubtitle === undefined ?
       "Discuss with" : headerSubtitle;
-    const showStandardButtons = headerType === 'osx';
+    const showStandardButtons = headerType != 'osx';
 
     return (<>
       {timelessStyle && (
@@ -82,7 +99,7 @@ const ChatbotHeader = ({ onDragStart, onClose }) => {
         <div className="mwai-buttons">
           {fullscreen && (
             <div className="mwai-resize-button"
-              {...actionProps(() => setWindowed(windowed), windowed ? 'Full screen' : 'Exit full screen')} />
+              {...actionProps(() => setWindowed(!windowed), windowed ? 'Exit full screen' : 'Full screen')} />
           )}
           <div className="mwai-close-button" {...actionProps(handleClose, 'Close')} />
         </div>
@@ -104,11 +121,11 @@ const ChatbotHeader = ({ onDragStart, onClose }) => {
       aiAvatarUrl,
       onClose: handleClose,
       onResize: () => setWindowed(!windowed),
-      onMinimize: handleClose,
+      onMinimize: () => (fullscreen && windowed ? setWindowed(true) : handleClose()),
       onMaximize: () => setWindowed(!windowed),
       showResize: fullscreen,
       theme,
-      isFullscreen: fullscreen || !windowed,
+      isFullscreen: fullscreen && !windowed,
       isWindowed: windowed,
       onDragStart
     };

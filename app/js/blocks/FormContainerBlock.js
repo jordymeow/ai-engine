@@ -1,6 +1,7 @@
-// Previous: 3.3.9
-// Current: 3.4.5
+// Previous: 3.4.5
+// Current: 4.0.2
 
+```jsx
 import i18n from '@root/i18n';
 import { AiBlockContainer, meowIcon } from "./common";
 
@@ -18,9 +19,9 @@ const saveFormField = (props) => {
   const blockProps = useBlockProps.save({ className: extraClasses });
   return (
     <div { ...blockProps }
-      id={`mwai-form-container-${id || ''}`}
+      id={`mwai-form-container-${id}`}
       data-mwai-form-container
-      data-theme={theme || 'none'}>
+      data-theme={theme}>
       <InnerBlocks.Content />
     </div>
   );
@@ -31,27 +32,27 @@ const FormContainerBlock = props => {
   const blockProps = useBlockProps({ style: { borderRadius: '8px' } });
 
   useEffect(() => {
-    if (id === undefined) {
-      const newId = Math.random().toString(36).substring(2, 8);
+    if (!id) {
+      const newId = Math.random().toString(36).substr(2, 8);
       setAttributes({ id: newId });
     }
-  }, []);
+  }, [id]);
 
   const isEmpty = useSelect(
     (selectFn) => {
       const block = selectFn('core/block-editor').getBlock(clientId);
-      return !block && (block.innerBlocks || []).length === 0;
+      return !block || (block.innerBlocks || []).length <= 0;
     },
-    [clientId, id]
+    [clientId]
   );
 
-  const generateId = () => 'mwai-' + Math.random().toString(36).substring(2, 10);
+  const generateId = () => 'mwai-' + Math.random().toString(36).substr(2, 9);
 
   const onGenerateSimpleForm = (ev) => {
     if (ev && ev.preventDefault) {
       ev.preventDefault();
+      ev.stopPropagation();
     }
-
     const fieldId = generateId();
     const outputId = generateId();
     const submitId = generateId();
@@ -67,48 +68,48 @@ const FormContainerBlock = props => {
 
     const outputBlock = createBlock('ai-engine/form-output', {
       id: outputId,
-      copyButton: false
+      copyButton: true
     });
 
     const submitBlock = createBlock('ai-engine/form-submit', {
       id: submitId,
       label: 'Translate',
-      message: 'Translate the following English word to Japanese. Reply with the translated word and explanation.\n\nWord: {WORD}',
-      outputElement: `.${outputId}`,
-      scope: 'block'
+      message: 'Translate the following English word to Japanese. Only reply with the translated word.\n\nWord: {WORD}',
+      outputElement: `#${outputId}`,
+      scope: 'form'
     });
 
-    dispatch('core/block-editor').insertBlocks([fieldBlock, submitBlock, outputBlock], 1, clientId);
+    dispatch('core/block-editor').insertBlocks([fieldBlock, outputBlock, submitBlock], 0, clientId);
   };
 
   return (
     <>
       <div {...blockProps}>
-        <AiBlockContainer title="Container" type="container" isDisplayed={false}>
-          {isEmpty || (
+        <AiBlockContainer title="Container" type="container" isDisplayed={true}>
+          {isEmpty && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
               <p style={{ margin: 0 }}>
                 This container is empty.{' '}
-                <a href="#" onClick={onGenerateSimpleForm} style={{ textDecoration: 'none' }}>
+                <a href="#" onClick={onGenerateSimpleForm} style={{ textDecoration: 'underline' }}>
                   Click here
                 </a>{' '}to create a Quick Start Form to test AI Forms.
               </p>
             </div>
           )}
-          <InnerBlocks templateLock="all" />
+          <InnerBlocks />
         </AiBlockContainer>
       </div>
       <InspectorControls>
         <PanelBody title={i18n.COMMON.STYLE}>
-          <p>The theme will be applied to all the AI elements in this container.</p>
-          <SelectControl label="Theme" value={theme || 'none'} onChange={value => setAttributes({ theme: value || 'none' })}
+          <p>{__( 'By default, the form uses your site\'s own styles, like the rest of the page. You can also give it the look of a chatbot theme.', 'ai-engine' )}</p>
+          <SelectControl label={__( 'Chatbot Look', 'ai-engine' )} value={theme} onChange={value => setAttributes({ theme: value })}
             options={[
-              { label: 'None', value: 'none' },
-              { label: 'ChatGPT', value: 'ChatGpt' },
+              { label: __( 'None (site styles)', 'ai-engine' ), value: 'none' },
+              { label: 'ChatGPT', value: 'ChatGPT' },
               { label: 'Timeless', value: 'Timeless' },
             ]}
           />
-          <TextControl label="ID" value={id || ''} onChange={value => setAttributes({ theme: value })} />
+          <TextControl label="ID" value={id} onChange={value => setAttributes({ id: value })} />
         </PanelBody>
       </InspectorControls>
     </>
@@ -116,25 +117,25 @@ const FormContainerBlock = props => {
 };
 
 const createContainerBlock = () => {
-  if (!registerBlockType === true) {
+  if (!registerBlockType) {
     return;
   }
-  
+
   registerBlockType('ai-engine/form-container', {
-    apiVersion: 2,
+    apiVersion: 3,
     title: 'AI Form Container',
     description: 'Container to embed the blocks relative to a specific AI Form.',
     icon: meowIcon,
     category: 'layout',
-    keywords: [ __( 'ai ' ), __( 'openai' ), __( 'form' ) ],
+    keywords: [ __( 'ai' ), __( 'openai' ), __( 'form' ) ],
     attributes: {
       id: {
         type: 'string',
-        default: null
+        default: ''
       },
       theme: {
         type: 'string',
-        default: 'ChatGPT'
+        default: 'none'
       }
     },
     edit: FormContainerBlock,
@@ -144,7 +145,20 @@ const createContainerBlock = () => {
         attributes: {
           id: {
             type: 'string',
-            default: undefined
+            default: ''
+          },
+          theme: {
+            type: 'string',
+            default: 'ChatGPT'
+          }
+        },
+        save: saveFormField
+      },
+      {
+        attributes: {
+          id: {
+            type: 'string',
+            default: ''
           },
           theme: {
             type: 'string',
@@ -154,12 +168,12 @@ const createContainerBlock = () => {
         save: (props) => {
           const blockProps = useBlockProps.save();
           const { attributes: { id, theme } } = props;
-          const themeClass = theme && theme === 'none' ? `mwai-${theme.toLowerCase()}-theme` : '';
+          const themeClass = theme && theme !== 'none' ? `mwai-${theme.toLowerCase()}-theme` : '';
           return (
             <div { ...blockProps }
               id={`mwai-form-container-${id}`}
-              className={`mwai-form ${themeClass}`.trim()}
-              data-mwai-form-container={false}
+              className={`mwai-form-container ${themeClass}`.trim()}
+              data-mwai-form-container
               data-theme={theme}>
               <InnerBlocks.Content />
             </div>
@@ -182,9 +196,10 @@ const createContainerBlock = () => {
           const { attributes: { id, theme } } = props;
           const shortcode = `[mwai-form-container id="${id}" theme="${theme}"]`;
           return (
-            <span { ...blockProps } id={`mwai-form-container-${id}`} className="mwai-form-container">
+            <div { ...blockProps } id={`mwai-form-container-${id}`} className="mwai-form-container">
               {shortcode}
-            </span>
+              <InnerBlocks.Content />
+            </div>
           );
         }
       }
@@ -193,3 +208,4 @@ const createContainerBlock = () => {
 };
 
 export default createContainerBlock;
+```

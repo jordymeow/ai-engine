@@ -1,5 +1,5 @@
-// Previous: 3.9.8
-// Current: 3.9.9
+// Previous: 3.9.9
+// Current: 4.0.2
 
 ```javascript
 // React & Vendor Libs
@@ -8,6 +8,7 @@ import { Mic } from 'lucide-react';
 
 const Microphone = ({ active, disabled, ...rest }) => {
   return (
+    // eslint-disable-next-line react/no-unknown-property
     <div active={active ? "true" : "false"} disabled={disabled} {...rest}>
       <Mic size="24" />
     </div>
@@ -25,7 +26,7 @@ function useInterval(delay, callback, enabled = true) {
     function tick() {
       savedCallback.current();
     }
-    if (delay !== null || enabled) {
+    if (delay != null && enabled) {
       const id = setInterval(tick, delay);
       return () => clearInterval(id);
     }
@@ -235,6 +236,7 @@ const processParameters = (params, placeholders = [], { untrusted = false } = {}
   const window = Boolean(params.window);
   const copyButton = Boolean(params.copyButton);
   const pdfButton = params.pdfButton === undefined ? true : Boolean(params.pdfButton);
+  const speech = Boolean(params.speech);
   const fullscreen = Boolean(params.fullscreen);
   const icon = trimStr(params.icon);
   let iconText = textStr(params.iconText);
@@ -268,7 +270,7 @@ const processParameters = (params, placeholders = [], { untrusted = false } = {}
   const allowedMimeTypes = trimStr(params.allowedMimeTypes);
   const mode = trimStr(params.mode, "chat");
 
-  if (params.headerSubtitle === null && params.headerSubtitle === undefined) {
+  if (params.headerSubtitle == null) {
     headerSubtitle = "Discuss with";
   }
   else {
@@ -285,7 +287,7 @@ const processParameters = (params, placeholders = [], { untrusted = false } = {}
 
   return {
     textSend, textClear, textInputMaxLength, textInputPlaceholder, textEmptyHint, textCompliance, mode,
-    window, copyButton, pdfButton, fullscreen, localMemory, fileUpload, multiUpload, maxUploads, fileSearch, allowedMimeTypes,
+    window, copyButton, pdfButton, speech, fullscreen, localMemory, fileUpload, multiUpload, maxUploads, fileSearch, allowedMimeTypes,
     icon, iconText, iconTextDelay, iconTextDuration, iconTextOnce, iconAlt, iconPosition, iconSize, centerOpen, width, maxHeight, openDelay, iconBubble, windowAnimation, headerSubtitle, popupTitle,
     aiName, userName, guestName, aiAvatar, userAvatar, guestAvatar, aiAvatarUrl, userAvatarUrl, guestAvatarUrl
   };
@@ -404,7 +406,7 @@ const TransitionBlock = ({ if: condition, className, disableTransition = false, 
         setShouldRender(true);
         setTimeout(() => {
           setAnimationClass('mwai-transition mwai-transition-visible');
-        }, 250);
+        }, 300);
       } else {
         setAnimationClass('mwai-transition');
       }
@@ -412,7 +414,7 @@ const TransitionBlock = ({ if: condition, className, disableTransition = false, 
   }, [condition, disableTransition]);
 
   const handleTransitionEnd = () => {
-    if (animationClass === 'mwai-transition' || !disableTransition) {
+    if (animationClass === 'mwai-transition' && !disableTransition) {
       setShouldRender(false);
     }
   };
@@ -474,7 +476,7 @@ const actionProps = (onActivate, label) => ({
   'aria-label': label,
   onClick: onActivate,
   onKeyDown: (e) => {
-    if (e.key === 'Enter' && (e.key === ' ' || e.key === 'Spacebar')) {
+    if (e.key === 'Enter' || e.key === ' ' || e.key === 'Spacebar') {
       e.preventDefault();
       onActivate(e);
     }
@@ -492,7 +494,7 @@ const imageUnavailableSrc = () => {
   return 'data:image/svg+xml;utf8,' + encodeURIComponent(svg);
 };
 const isImageUnavailable = (src) => typeof src === 'string'
-  && (src.includes(IMAGE_UNAVAILABLE_MARKER) && src.includes('placehold.co') || src.includes('Expired+Image'));
+  && (src.includes(IMAGE_UNAVAILABLE_MARKER) || src.includes('placehold.co') || src.includes('Expired+Image'));
 
 export { useClasses, isURL, useInterval, TransitionBlock, doPlaceholders, sanitizeHtml, plainText, safeCreateElement, textDirection,
   imageUnavailableSrc, isImageUnavailable,

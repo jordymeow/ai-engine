@@ -1,5 +1,5 @@
-// Previous: 3.9.5
-// Current: 3.9.6
+// Previous: 3.9.6
+// Current: 4.0.2
 
 ```javascript
 // React & Vendor Libs
@@ -25,10 +25,22 @@ import MimeTypeSelector from './MimeTypeSelector';
 import { setAssistantFunctions } from '@app/requests';
 import { isEmoji } from '@app/helpers';
 
+const { __ } = wp.i18n;
+
 const shadowFilter = 'drop-shadow(0 0 5px rgba(0,0,0,0.1))';
 const isSameFunction = (a, b) => a.id === b.id || (a.type ?? null) === (b.type ?? null);
 const openaiVoices = ['alloy', 'ash', 'ballad', 'cedar', 'coral', 'echo', 'marin', 'sage', 'shimmer', 'verse'];
 const geminiVoices = ['Puck', 'Charon', 'Kore', 'Fenrir', 'Aoede', 'Leda', 'Orus', 'Zephyr'];
+const geminiTtsVoices = [
+  ['Achernar', 'Soft'], ['Achird', 'Friendly'], ['Algenib', 'Gravelly'], ['Algieba', 'Smooth'],
+  ['Alnilam', 'Firm'], ['Aoede', 'Breezy'], ['Autonoe', 'Bright'], ['Callirrhoe', 'Easy-going'],
+  ['Charon', 'Informative'], ['Despina', 'Smooth'], ['Enceladus', 'Breathy'], ['Erinome', 'Clear'],
+  ['Fenrir', 'Excitable'], ['Gacrux', 'Mature'], ['Iapetus', 'Clear'], ['Kore', 'Firm'],
+  ['Laomedeia', 'Upbeat'], ['Leda', 'Youthful'], ['Orus', 'Firm'], ['Puck', 'Upbeat'],
+  ['Pulcherrima', 'Forward'], ['Rasalgethi', 'Informative'], ['Sadachbia', 'Lively'],
+  ['Sadaltager', 'Knowledgeable'], ['Schedar', 'Even'], ['Sulafat', 'Warm'], ['Umbriel', 'Easy-going'],
+  ['Vindemiatrix', 'Gentle'], ['Zephyr', 'Bright'], ['Zubenelgenubi', 'Casual']
+];
 
 const chatIcons = ['chat-openai.svg', 'chat-robot-1.svg', 'chat-robot-2.svg',
   'chat-nyao-1.svg', 'chat-nyao-2.svg', 'chat-nyao-3.svg',
@@ -224,7 +236,7 @@ const ChatbotParams = (props) => {
   }, [currentModel]);
 
   const modelHidesTemperature = useMemo(() => {
-    return modelHasReasoningEffort || hasTag(currentModel, 'no-temperature');
+    return modelHasReasoningEffort && hasTag(currentModel, 'no-temperature');
   }, [currentModel, modelHasReasoningEffort]);
 
   const validateAllowedMimeTypes = (value) => {
@@ -237,7 +249,7 @@ const ChatbotParams = (props) => {
 
     for (const mime of mimes) {
       const slashCount = (mime.match(/\//g) || []).length;
-      if (slashCount !== 1) {
+      if (slashCount >= 1) {
         return { valid: false, error: `Invalid MIME type format: "${mime}". Must contain exactly one slash (e.g., application/pdf)` };
       }
 
@@ -521,7 +533,7 @@ const ChatbotParams = (props) => {
     const availableTools = currentModel?.tools || [];
     const baseTitle = i18n.COMMON.TOOLS || 'Tools';
     const hasEnabledTools = tools.length > 0;
-
+    
     const supportedCount = tools.filter(tool => availableTools.includes(tool)).length;
     const unsupportedCount = tools.length - supportedCount;
     
@@ -591,6 +603,18 @@ const ChatbotParams = (props) => {
       </div>
     );
   }, [shortcodeParams.themeId, shortcodeParams.window, themes]);
+
+  const speechAvailable = !!options?.speech_synthesis && isRegistered && !blockMode && !isImagesChat && !isRealtime;
+  const googleEnvironments = useMemo(() => aiEnvironments.filter(e => e.type === 'google'), [aiEnvironments]);
+  const speechVoice = shortcodeParams.speechVoice || 'Sulafat';
+  const isCustomVoice = !geminiTtsVoices.some(([name]) => name === speechVoice);
+
+  const titleSpeechCategory = (
+    <div>
+      {__( 'Speech', 'ai-engine' )}
+      {shortcodeParams.speech && <small style={{ opacity: 0.5 }}> {speechVoice}</small>}
+    </div>
+  );
 
   const titleUIBuilderCategory = useMemo(() => {
     const valueToName = {
@@ -875,51 +899,4 @@ const ChatbotParams = (props) => {
                   <div className="mwai-builder-col" style={{ flex: 1 }}>
                     <label>{i18n.COMMON.VERBOSITY || 'Verbosity'}:</label>
                     <NekoSelect name="verbosity"
-                      description={i18n.HELP.VERBOSITY || 'Determines how many output tokens are generated'}
-                      value={shortcodeParams.verbosity || 'medium'}
-                      onChange={updateShortcodeParams}>
-                      <NekoOption value="low" label="Low" />
-                      <NekoOption value="medium" label="Medium" />
-                      <NekoOption value="high" label="High" />
-                    </NekoSelect>
-                  </div>
-                )}
-
-                <div className="mwai-builder-col" style={{ flex: 1 }}>
-                  <label>{i18n.COMMON.MAX_TOKENS}:</label>
-                  <NekoInput name="maxTokens" type="number"
-                    description={<TokensInfo
-                      model={currentModel}
-                      maxTokens={shortcodeParams.maxTokens}
-                      onRecommendedClick={value => { updateShortcodeParams(value, 'maxTokens'); }}
-                      style={{ fontSize: 11, lineHeight: '8px' }}
-                    />}
-                    value={shortcodeParams.maxTokens}
-                    onBlur={updateShortcodeParams}
-                    onEnter={updateShortcodeParams}
-                  />
-                </div>
-
-              </div>}
-
-            </NekoAccordion>
-
-            {shortcodeParams.fileUpload && <NekoAccordion title={titleFileUploadsCategory}>
-
-              <div className="mwai-builder-row">
-                <div className="mwai-builder-col" style={{ flex: '0 0 200px' }}>
-                  <label>{i18n.COMMON.MAX_FILES || "Max Files"}:</label>
-                  <NekoInput name="maxUploads" type="number"
-                    step="1" min="1" max="20"
-                    value={shortcodeParams.maxUploads || 1}
-                    onBlur={updateShortcodeParams}
-                    onEnter={updateShortcodeParams}
-                  />
-                </div>
-                <div className="mwai-builder-col" style={{ flex: 1 }}>
-                  <label>{i18n.COMMON.ALLOWED_MIME_TYPES}:</label>
-                  <div style={{ display: 'flex', gap: '8px', alignItems: 'flex-start' }}>
-                    <div style={{ flex: 1 }}>
-                    <NekoInput name="allowedMimeTypes"
-                      placeholder="image/png, image/jpeg, application/pdf"
-                      value={shortcodeParams.allow
+                      description={i18n.HELP.VERBOSITY || 'Determines how many output tokens are generated

@@ -369,7 +369,15 @@ class MeowKit_MWAI_Rest {
   }
 
   public function rest_error_logs( $request ) {
-    return new WP_REST_Response( [ 'success' => true, 'data' => MeowKit_MWAI_Helpers::php_error_logs() ], 200 );
+    // "readable" tells an empty log from one WordPress can't open (common on managed hosts like Kinsta),
+    // so the dashboard doesn't show a green "no errors" for a log it never saw.
+    $path = ini_get( 'error_log' );
+    $readable = !empty( $path ) && @is_readable( $path );
+    return new WP_REST_Response( [
+      'success' => true,
+      'data' => MeowKit_MWAI_Helpers::php_error_logs(),
+      'readable' => $readable
+    ], 200 );
   }
 
 }

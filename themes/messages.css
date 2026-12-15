@@ -2018,6 +2018,29 @@ body > textarea[aria-hidden=true][tabindex="-1"] {
   flex: 1 1 auto;
   min-height: 0;
 }
+@media (pointer: coarse) {
+  .mwai-messages-theme .mwai-reply .mwai-reply-actions:has(.mwai-speech-button) {
+    opacity: 1 !important;
+  }
+  .mwai-messages-theme .mwai-reply-actions .mwai-speech-button {
+    width: 36px !important;
+    height: 36px !important;
+  }
+  .mwai-messages-theme .mwai-reply-actions .mwai-speech-button svg {
+    width: 20px !important;
+    height: 20px !important;
+  }
+  .mwai-messages-theme .mwai-input .mwai-microphone {
+    width: 40px !important;
+    height: 40px !important;
+    min-width: 40px !important;
+    min-height: 40px !important;
+  }
+  .mwai-messages-theme .mwai-input .mwai-microphone svg {
+    width: 22px !important;
+    height: 22px !important;
+  }
+}
 .mwai-messages-theme.mwai-window {
   position: fixed;
   right: 30px;
@@ -2976,6 +2999,7 @@ body > textarea[aria-hidden=true][tabindex="-1"] {
 }
 .mwai-messages-theme .mwai-reply-actions .mwai-copy-button,
 .mwai-messages-theme .mwai-reply-actions .mwai-download-button,
+.mwai-messages-theme .mwai-reply-actions .mwai-speech-button,
 .mwai-messages-theme .mwai-reply-actions .mwai-pdf-button {
   fill: var(--mwai-fontColor);
   padding: 3px 5px;
@@ -2987,6 +3011,7 @@ body > textarea[aria-hidden=true][tabindex="-1"] {
 }
 .mwai-messages-theme .mwai-reply-actions .mwai-copy-button:hover,
 .mwai-messages-theme .mwai-reply-actions .mwai-download-button:hover,
+.mwai-messages-theme .mwai-reply-actions .mwai-speech-button:hover,
 .mwai-messages-theme .mwai-reply-actions .mwai-pdf-button:hover {
   filter: brightness(1.2);
 }
@@ -3607,11 +3632,14 @@ body > textarea[aria-hidden=true][tabindex="-1"] {
 .mwai-messages-theme {
   --mwai-actionsRoom: 0px;
 }
-.mwai-messages-theme.mwai-has-copy, .mwai-messages-theme.mwai-has-pdf {
+.mwai-messages-theme.mwai-has-copy, .mwai-messages-theme.mwai-has-pdf, .mwai-messages-theme.mwai-has-speech {
   --mwai-actionsRoom: 36px;
 }
-.mwai-messages-theme.mwai-has-copy.mwai-has-pdf {
+.mwai-messages-theme.mwai-has-copy.mwai-has-pdf, .mwai-messages-theme.mwai-has-copy.mwai-has-speech, .mwai-messages-theme.mwai-has-pdf.mwai-has-speech {
   --mwai-actionsRoom: 64px;
+}
+.mwai-messages-theme.mwai-has-copy.mwai-has-pdf.mwai-has-speech {
+  --mwai-actionsRoom: 92px;
 }
 .mwai-messages-theme .mwai-conversation .mwai-reply:not(.mwai-error) {
   max-width: min(85%, 100% - var(--mwai-actionsRoom));
@@ -3635,7 +3663,7 @@ body > textarea[aria-hidden=true][tabindex="-1"] {
   box-shadow: none;
   border-radius: 0;
 }
-.mwai-messages-theme .mwai-conversation .mwai-reply:not(.mwai-error) .mwai-reply-actions .mwai-copy-button, .mwai-messages-theme .mwai-conversation .mwai-reply:not(.mwai-error) .mwai-reply-actions .mwai-download-button, .mwai-messages-theme .mwai-conversation .mwai-reply:not(.mwai-error) .mwai-reply-actions .mwai-pdf-button, .mwai-messages-theme .mwai-conversation .mwai-reply:not(.mwai-error) .mwai-reply-actions .mwai-action-button {
+.mwai-messages-theme .mwai-conversation .mwai-reply:not(.mwai-error) .mwai-reply-actions .mwai-copy-button, .mwai-messages-theme .mwai-conversation .mwai-reply:not(.mwai-error) .mwai-reply-actions .mwai-download-button, .mwai-messages-theme .mwai-conversation .mwai-reply:not(.mwai-error) .mwai-reply-actions .mwai-speech-button, .mwai-messages-theme .mwai-conversation .mwai-reply:not(.mwai-error) .mwai-reply-actions .mwai-pdf-button, .mwai-messages-theme .mwai-conversation .mwai-reply:not(.mwai-error) .mwai-reply-actions .mwai-action-button {
   flex: none;
   display: flex;
   align-items: center;
@@ -3645,19 +3673,19 @@ body > textarea[aria-hidden=true][tabindex="-1"] {
   padding: 0;
   box-sizing: border-box;
 }
-.mwai-messages-theme .mwai-conversation .mwai-reply:not(.mwai-error) .mwai-reply-actions .mwai-copy-button svg, .mwai-messages-theme .mwai-conversation .mwai-reply:not(.mwai-error) .mwai-reply-actions .mwai-download-button svg, .mwai-messages-theme .mwai-conversation .mwai-reply:not(.mwai-error) .mwai-reply-actions .mwai-pdf-button svg, .mwai-messages-theme .mwai-conversation .mwai-reply:not(.mwai-error) .mwai-reply-actions .mwai-action-button svg {
+.mwai-messages-theme .mwai-conversation .mwai-reply:not(.mwai-error) .mwai-reply-actions .mwai-copy-button svg, .mwai-messages-theme .mwai-conversation .mwai-reply:not(.mwai-error) .mwai-reply-actions .mwai-download-button svg, .mwai-messages-theme .mwai-conversation .mwai-reply:not(.mwai-error) .mwai-reply-actions .mwai-speech-button svg, .mwai-messages-theme .mwai-conversation .mwai-reply:not(.mwai-error) .mwai-reply-actions .mwai-pdf-button svg, .mwai-messages-theme .mwai-conversation .mwai-reply:not(.mwai-error) .mwai-reply-actions .mwai-action-button svg {
   width: 16px;
   height: 16px;
   flex: none;
 }
-.mwai-messages-theme .mwai-conversation .mwai-reply:not(.mwai-error) .mwai-reply-actions .mwai-copy-button, .mwai-messages-theme .mwai-conversation .mwai-reply:not(.mwai-error) .mwai-reply-actions .mwai-download-button, .mwai-messages-theme .mwai-conversation .mwai-reply:not(.mwai-error) .mwai-reply-actions .mwai-pdf-button, .mwai-messages-theme .mwai-conversation .mwai-reply:not(.mwai-error) .mwai-reply-actions .mwai-action-button {
+.mwai-messages-theme .mwai-conversation .mwai-reply:not(.mwai-error) .mwai-reply-actions .mwai-copy-button, .mwai-messages-theme .mwai-conversation .mwai-reply:not(.mwai-error) .mwai-reply-actions .mwai-download-button, .mwai-messages-theme .mwai-conversation .mwai-reply:not(.mwai-error) .mwai-reply-actions .mwai-speech-button, .mwai-messages-theme .mwai-conversation .mwai-reply:not(.mwai-error) .mwai-reply-actions .mwai-pdf-button, .mwai-messages-theme .mwai-conversation .mwai-reply:not(.mwai-error) .mwai-reply-actions .mwai-action-button {
   border-radius: 8px;
   background: none;
   box-shadow: none;
   fill: color-mix(in srgb, var(--mwai-fontColor) 62%, transparent);
   transition: background 0.15s ease, fill 0.15s ease;
 }
-.mwai-messages-theme .mwai-conversation .mwai-reply:not(.mwai-error) .mwai-reply-actions .mwai-copy-button:hover, .mwai-messages-theme .mwai-conversation .mwai-reply:not(.mwai-error) .mwai-reply-actions .mwai-copy-button:focus-visible, .mwai-messages-theme .mwai-conversation .mwai-reply:not(.mwai-error) .mwai-reply-actions .mwai-download-button:hover, .mwai-messages-theme .mwai-conversation .mwai-reply:not(.mwai-error) .mwai-reply-actions .mwai-download-button:focus-visible, .mwai-messages-theme .mwai-conversation .mwai-reply:not(.mwai-error) .mwai-reply-actions .mwai-pdf-button:hover, .mwai-messages-theme .mwai-conversation .mwai-reply:not(.mwai-error) .mwai-reply-actions .mwai-pdf-button:focus-visible, .mwai-messages-theme .mwai-conversation .mwai-reply:not(.mwai-error) .mwai-reply-actions .mwai-action-button:hover, .mwai-messages-theme .mwai-conversation .mwai-reply:not(.mwai-error) .mwai-reply-actions .mwai-action-button:focus-visible {
+.mwai-messages-theme .mwai-conversation .mwai-reply:not(.mwai-error) .mwai-reply-actions .mwai-copy-button:hover, .mwai-messages-theme .mwai-conversation .mwai-reply:not(.mwai-error) .mwai-reply-actions .mwai-copy-button:focus-visible, .mwai-messages-theme .mwai-conversation .mwai-reply:not(.mwai-error) .mwai-reply-actions .mwai-download-button:hover, .mwai-messages-theme .mwai-conversation .mwai-reply:not(.mwai-error) .mwai-reply-actions .mwai-download-button:focus-visible, .mwai-messages-theme .mwai-conversation .mwai-reply:not(.mwai-error) .mwai-reply-actions .mwai-speech-button:hover, .mwai-messages-theme .mwai-conversation .mwai-reply:not(.mwai-error) .mwai-reply-actions .mwai-speech-button:focus-visible, .mwai-messages-theme .mwai-conversation .mwai-reply:not(.mwai-error) .mwai-reply-actions .mwai-pdf-button:hover, .mwai-messages-theme .mwai-conversation .mwai-reply:not(.mwai-error) .mwai-reply-actions .mwai-pdf-button:focus-visible, .mwai-messages-theme .mwai-conversation .mwai-reply:not(.mwai-error) .mwai-reply-actions .mwai-action-button:hover, .mwai-messages-theme .mwai-conversation .mwai-reply:not(.mwai-error) .mwai-reply-actions .mwai-action-button:focus-visible {
   background: color-mix(in srgb, var(--mwai-fontColor) 10%, transparent);
   fill: var(--mwai-fontColor);
   filter: none;
@@ -3704,11 +3732,13 @@ body > textarea[aria-hidden=true][tabindex="-1"] {
 }
 .mwai-messages-theme .mwai-reply-actions .mwai-copy-button,
 .mwai-messages-theme .mwai-reply-actions .mwai-download-button,
+.mwai-messages-theme .mwai-reply-actions .mwai-speech-button,
 .mwai-messages-theme .mwai-reply-actions .mwai-pdf-button {
   padding-top: 4px;
 }
 .mwai-messages-theme .mwai-reply-actions .mwai-copy-button:hover,
 .mwai-messages-theme .mwai-reply-actions .mwai-download-button:hover,
+.mwai-messages-theme .mwai-reply-actions .mwai-speech-button:hover,
 .mwai-messages-theme .mwai-reply-actions .mwai-pdf-button:hover {
   fill: #fff;
   background: var(--mwai-backgroundUserColor);

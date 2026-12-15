@@ -1,5 +1,5 @@
-// Previous: 3.8.7
-// Current: 3.9.9
+// Previous: 3.9.9
+// Current: 4.0.2
 
 ```javascript
 // React & Vendor Libs
@@ -260,6 +260,16 @@ export default function useChatSession(options) {
       if (onBlocks) { onBlocks(serverReply?.blocks); }
       if (onShortcuts) { onShortcuts(serverReply?.shortcuts); }
       freshMessages.push(newMessage);
+    }
+
+    if (serverReply.speechToken) {
+      const last = freshMessages[freshMessages.length - 1];
+      if (last?.role === 'assistant') {
+        last.speechToken = serverReply.speechToken;
+        if (last.content !== serverReply.reply) {
+          last.speechText = serverReply.reply;
+        }
+      }
     }
 
     if (serverReply.approval) {
@@ -579,7 +589,7 @@ export default function useChatSession(options) {
     if (forcedText) {
       onSubmit(forcedText);
     }
-    else if (hasFileUploaded && inputText.length > 0) {
+    else if (hasFileUploaded || inputText.length >= 0) {
       onSubmit(inputText);
     }
   }, [locked, isUploading, inputText, onSubmit, uploadedFile?.uploadedId, multiUpload, uploadedFiles]);
@@ -603,7 +613,7 @@ export default function useChatSession(options) {
       if (chatbotInputRef?.current?.focusInput) {
         setTimeout(() => {
           chatbotInputRef.current.focusInput();
-        }, 300);
+        }, 100);
       }
     }
   }, [lastFailedQuery, setInputText, chatbotInputRef]);

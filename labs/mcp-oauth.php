@@ -288,7 +288,7 @@ class Meow_MWAI_Labs_MCP_OAuth {
 
   #region DB schema
   private function maybe_upgrade_db() {
-    if ( get_option( 'mwai_mcp_oauth_db_version' ) === self::DB_VERSION ) {
+    if ( get_option( 'mwai_mcp_oauth_db_version' ) === self::DB_VERSION || get_transient( 'mwai_mcp_oauth_db_retry' ) ) {
       return;
     }
 
@@ -332,7 +332,48 @@ class Meow_MWAI_Labs_MCP_OAuth {
     dbDelta( $sql_clients );
     dbDelta( $sql_tokens );
 
-    update_option( 'mwai_mcp_oauth_db_version', self::DB_VERSION );
+    // Marked done only once both tables are really there. It used to be marked done whatever
+    // dbDelta did (no CREATE right at that moment, a timeout), and was never tried again: every
+    // registration then failed with "Could not persist client registration." (Zahid, HS 3540581460).
+    // While they are missing, it tries again at most once an hour.
+    if ( $this->tables_exist() ) {
+      update_option( 'mwai_mcp_oauth_db_version', self::DB_VERSION );
+    }
+    else {
+      set_transient( 'mwai_mcp_oauth_db_retry', 1, HOUR_IN_SECONDS );
+      error_log( '[AI Engine MCP OAuth] Could not create the OAuth tables: ' . ( $wpdb->last_error ?: 'no error given by the database' ) );
+    }
+  }
+
+  private function tables_exist(): bool {
+    global $wpdb;
+    foreach ( [ $this->table_clients, $this->table_tokens ] as $table ) {
+      if ( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $table ) ) ) !== $table ) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  // An insert into the OAuth tables. If it fails because the tables are missing (a site where
+  // they were never created), they are created again and the insert is tried once more.
+  private function insert_row( string $table, array $data ): bool {
+    global $wpdb;
+    if ( $wpdb->insert( $table, $data ) ) {
+      return true;
+    }
+    $error = $wpdb->last_error;
+    if ( !$this->tables_exist() ) {
+      delete_option( 'mwai_mcp_oauth_db_version' );
+      delete_transient( 'mwai_mcp_oauth_db_retry' );
+      $this->maybe_upgrade_db();
+      if ( $wpdb->insert( $table, $data ) ) {
+        return true;
+      }
+      $error = $wpdb->last_error;
+    }
+    error_log( '[AI Engine MCP OAuth] Could not write to ' . $table . ': ' . ( $error ?: 'no error given by the database' ) );
+    return false;
   }
   #endregion
 
@@ -509,8 +550,7 @@ class Meow_MWAI_Labs_MCP_OAuth {
     $client_name = isset( $body['client_name'] ) ? sanitize_text_field( (string) $body['client_name'] ) : 'Unnamed MCP Client';
     $client_name = mb_substr( $client_name, 0, 200 );
 
-    global $wpdb;
-    $inserted = $wpdb->insert( $this->table_clients, [
+    $inserted = $this->insert_row( $this->table_clients, [
       'client_id' => $client_id,
       'client_secret_hash' => $client_secret_hash,
       'client_name' => $client_name,
@@ -990,7 +1030,7 @@ class Meow_MWAI_Labs_MCP_OAuth {
     $access_ttl = (int) apply_filters( 'mwai_mcp_access_token_ttl', self::ACCESS_TOKEN_TTL, $client_id, $user_id );
     $access_ttl = min( max( $access_ttl, 5 * MINUTE_IN_SECONDS ), YEAR_IN_SECONDS );
 
-    $wpdb->insert( $this->table_tokens, [
+    $this->insert_row( $this->table_tokens, [
       'client_id' => $client_id,
       'user_id' => $user_id,
       'access_token_hash' => hash( 'sha256', $access_token ),
@@ -1372,9 +1412,8 @@ class Meow_MWAI_Labs_MCP_OAuth {
     if ( !$this->user_can_authorize( $user_id ) ) {
       return null;
     }
-    global $wpdb;
     $client_id = $this->random_token( 32 );
-    $inserted = $wpdb->insert( $this->table_clients, [
+    $inserted = $this->insert_row( $this->table_clients, [
       'client_id' => $client_id,
       'client_secret_hash' => null,
       'client_name' => sanitize_text_field( $client_name ),

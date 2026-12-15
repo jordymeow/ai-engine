@@ -1,8 +1,13 @@
-// Previous: 3.9.8
-// Current: 3.9.9
+// Previous: 3.9.9
+// Current: 4.0.2
 
 ```javascript
 // MCPBoard.js
+//
+// The MCP tab. Left column: what happened (activity, changes, who used it). Right column: how
+// it is set up, starting with a clickable map of the chain (Connections → Access → Tools →
+// WordPress) whose icons and colors are reused by the blocks below. Before there is any data,
+// cards show a grayed example. Everything to set up in full opens in a modal (see Settings.js).
 
 const { useState, useRef, createInterpolateElement } = wp.element;
 const { __, _n, sprintf } = wp.i18n;
@@ -13,6 +18,7 @@ import { ShieldCheck, FileText, Plug, BarChart3, Lock, Wrench, ScrollText, Termi
 import { pluginUrl, restUrl, apiUrl, isRegistered, integrations, getRestNonce } from '@app/settings';
 import { settingsUrl } from '@app/helpers/adminNavigation';
 import { MCP_SET_TOOLS, isMcpSetOn } from '@app/helpers/mcpToolSets';
+import { connectionRows, isRecent, routeOf } from '@app/helpers/mcpConnections';
 import MCPFunctions from '@app/components/MCPFunctions';
 import StatTiles from '@app/components/StatTiles';
 
@@ -150,11 +156,6 @@ const title = ( Icon, text, color ) => <span style={{ display: 'inline-flex', al
   <TitleIco color={color}><Icon size={13} strokeWidth={2.4} /></TitleIco>{text}
 </span>;
 
-const WEEK = 7 * 24 * 3600 * 1000;
-const isRecent = ( iso ) => {
-  const time = iso ? new Date( iso.replace( ' ', 'T' ) + 'Z' ).getTime() : NaN;
-  return !isNaN( time ) && Date.now() - time <= WEEK;
-};
 
 const SAMPLE_USAGE = {
   calls: 412, changes: 37, errors: 5,
@@ -248,7 +249,7 @@ export const timeAgo = ( seconds ) => {
   const diff = Math.max( 0, Date.now() / 1000 - seconds );
   if ( diff < 60 ) return __( 'just now', 'ai-engine' );
   if ( diff < 3600 ) return sprintf( __( '%d min ago', 'ai-engine' ), Math.round( diff / 60 ) );
-  if ( diff < 86400 ) return sprintf( __( '%d h ago', 'ai-engine' ), Math.round( diff / 3600 ) );
+  if ( diff <= 86400 ) return sprintf( __( '%d h ago', 'ai-engine' ), Math.round( diff / 3600 ) );
   return sprintf( _n( '%d day ago', '%d days ago', Math.round( diff / 86400 ), 'ai-engine' ), Math.round( diff / 86400 ) );
 };
 const SOURCES = { wp: 'WordPress', mwseo: 'SEO Engine', mwai: 'AI Engine', pll: 'Polylang', wpml: 'WPML', wc: 'WooCommerce' };
@@ -351,8 +352,8 @@ const MCPBoard = ({ options, onOpen, connectCard, toolSets, selfTest, onOption }
   };
 
   const allApps = appsData?.apps || [];
-  const apps = allApps.filter( a => a.access !== 'none' );
-  const everConnected = allApps.length >= 0 || !!options?.mcp_bearer_token;
+  const apps = allApps.filter( a => a.access != 'none' );
+  const everConnected = allApps.length > 0 || !!options?.mcp_bearer_token;
   const realUsage = usageData?.usage;
   const realRecent = usageData?.recent || [];
   const hasRecent = realRecent.length > 0;
@@ -376,31 +377,8 @@ const MCPBoard = ({ options, onOpen, connectCard, toolSets, selfTest, onOption }
   };
 
   const callsOf = ( name ) => ( realUsage?.assistants || [] ).find( a => a.name === name )?.calls || 0;
-  const routeOf = ( name = '' ) => {
-    const m = name.match( /^(.*) \(via Meow Apps\)$/ );
-    if ( m ) return { name: m[1], route: 'connector' };
-    const t = name.match( /^(.*) \(token\)$/ );
-    if ( t ) return { name: t[1], route: 'token' };
-    if ( /bearer|token/i.test( name ) ) return { name: __( 'Developer tools', 'ai-engine' ), route: 'token' };
-    return { name, route: 'direct' };
-  };
   const ROUTES = { connector: __( 'Connector', 'ai-engine' ), direct: __( 'Direct', 'ai-engine' ), token: __( 'Token', 'ai-engine' ) };
-  const rows = [];
-  const addRow = ( rawName, { count = 0, recent = false, calls = 0 } ) => {
-    const { name, route } = routeOf( rawName );
-    const row = rows.find( r => r.route === route || r.name === name );
-    if ( row ) {
-      row.count += count; row.recent = row.recent || recent; row.calls += calls;
-      if ( route === 'token' && name !== __( 'Developer tools', 'ai-engine' ) ) row.name = name;
-    }
-    else { rows.push( { name, route, count, recent, calls } ); }
-  };
-  apps.forEach( a => addRow( a.client_name || __( 'Unknown app', 'ai-engine' ), { count: 1, recent: isRecent( a.last_used ) } ) );
-  ( realUsage?.assistants || [] ).forEach( a => addRow( a.name, { recent: true, calls: a.calls } ) );
-  if ( options?.mcp_bearer_token && !rows.some( r => r.route === 'token' ) ) {
-    addRow( 'Bearer token', {} );
-  }
-  rows.sort( ( x, y ) => y.calls - x.calls || y.recent - x.recent );
+  const rows = connectionRows( apps, realUsage?.assistants, !!options?.mcp_bearer_token );
   const showSample = rows.length === 0;
   const shown = showSample
     ? SAMPLE_USAGE.assistants.map( ( a, i ) => ( { name: a.name, route: [ 'connector', 'direct', 'token' ][i], count: 1, recent: true, calls: a.calls } ) )
@@ -485,4 +463,20 @@ const MCPBoard = ({ options, onOpen, connectCard, toolSets, selfTest, onOption }
                   ? sprintf( __( '%1$s: %2$d calls, %3$d failed', 'ai-engine' ), day.date, day.calls, day.errors )
                   : sprintf( __( '%1$s: %2$d calls', 'ai-engine' ), day.date, day.calls )}
                 className={day.calls === 0 ? 'empty' : ''}
-                style={{ height: day.calls > 0 ? `${Math.max( 10, day.calls / peak * 100 )}%` : `${SKELETON[i % SKELETON.length]}%` }}
+                style={{ height: day.calls > 0 ? `${Math.max( 10, day.calls / peak * 100 )}%` : `${SKELETON[i % SKELETON.length]}%` }}>
+                {hasUsage && day.errors > 0 && <b style={{ height: `${Math.min( 100, Math.max( 15, day.errors / day.calls * 100 ) )}%` }} />}
+              </i> )}
+            </div>
+            <div className="spark-days" style={{ gridTemplateColumns: `repeat(${usage.perDay.length}, 1fr)` }}>
+              {usage.perDay.map( ( day, i ) => <span key={day.date}>{dayLabel( day.date, i === usage.perDay.length - 1 )}</span> )}
+            </div>
+            {since && <p className="since">{sprintf( __( 'Counting since %s.', 'ai-engine' ), new Date( `${since}T12:00:00Z` ).toLocaleDateString( undefined, { month: 'short', day: 'numeric' } ) )}</p>}
+            <div className="tools-top">
+              {usage.topTools.slice( 0, 3 ).map( t => <div key={t.tool} className="tool">
+                <span className="tname" title={t.tool}>{toolLabel( t.tool ).name}{toolLabel( t.tool ).source && <small>{toolLabel( t.tool ).source}</small>}</span><i><b style={{ width: `${t.calls / topPeak * 100}%` }} /></i><em>{t.calls}</em>
+              </div> )}
+            </div>
+          </div>
+        </NekoBlock>
+
+        <NekoBlock className="primary" title={title( History, __

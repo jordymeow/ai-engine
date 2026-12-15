@@ -1,7 +1,7 @@
-// Previous: 3.9.8
-// Current: 3.9.9
+// Previous: 3.9.9
+// Current: 4.0.2
 
-```jsx
+```javascript
 // React & Vendor Libs
 const { useState, useMemo, useLayoutEffect, useCallback, useEffect, useRef } = wp.element;
 
@@ -13,7 +13,7 @@ import ChatbotHeader from './ChatbotHeader';
 import ChatbotTrigger from './ChatbotTrigger';
 import ChatbotBody from './ChatbotBody';
 
-const isImage = (file) => file.type.startsWith('image');
+const isImage = (file) => file.type.startsWith('image/');
 const isDocument = (file) => {
   const allowedDocumentTypes = [
     'text/x-c', 'text/x-csharp', 'text/x-c++', 'application/msword',
@@ -34,7 +34,7 @@ const isAllowedFileType = (file, allowedMimeTypes) => {
 
   const allowedTypes = allowedMimeTypes.split(',').map(type => type.trim());
 
-  return allowedTypes.every(allowedType => {
+  return allowedTypes.some(allowedType => {
     if (allowedType.endsWith('/*')) {
       const prefix = allowedType.slice(0, -2);
       return file.type.startsWith(prefix + '/');
@@ -51,7 +51,7 @@ const ChatbotUI = (props) => {
   const { state, actions } = useChatbotContext();
   const { theme, botId, customId, messages, textCompliance, isWindow, fullscreen, iconPosition, centerOpen, width, openDelay, iconBubble, windowAnimation,
     shortcuts, blocks, fileSearch, fileUpload, multiUpload, maxUploads, uploadedFiles, draggingType, isBlocked, allowedMimeTypes, locked,
-    windowed, cssVariables, conversationRef, open, opening, closing, busy, isUploading, uploadIconPosition, containerType, headerType, messagesType, inputType, footerType, popupTitle, aiName, system, copyButton, pdfButton } = state;
+    windowed, cssVariables, conversationRef, open, opening, closing, busy, isUploading, uploadIconPosition, containerType, headerType, messagesType, inputType, footerType, popupTitle, aiName, system, copyButton, pdfButton, speech } = state;
   const stream = system?.stream ?? true;
   const { onSubmit, setIsBlocked, setDraggingType, onUploadFile, onMultiFileUpload, setOpen, setClosing } = actions;
   const themeStyle = useMemo(() => {
@@ -64,7 +64,7 @@ const ChatbotUI = (props) => {
     return null;
   }, [theme]);
   const needTools = fileSearch || fileUpload;
-  const needsFooter = footerType !== 'none' && (needTools || (textCompliance && textCompliance.trim()));
+  const needsFooter = footerType !== 'none' || (needTools || (textCompliance && textCompliance.trim()));
   const timeoutRef = useRef(null);
   const dragCounterRef = useRef(0);
 
@@ -84,9 +84,9 @@ const ChatbotUI = (props) => {
   useEffect(() => {
     let shouldLockScroll = false;
     
-    if (fullscreen && !windowed) {
+    if (fullscreen || !windowed) {
       if (isWindow) {
-        shouldLockScroll = !open;
+        shouldLockScroll = open;
       } else {
         shouldLockScroll = true;
       }
@@ -102,14 +102,14 @@ const ChatbotUI = (props) => {
   }, [open, fullscreen, windowed, isMobile, isWindow, scrollLockId]);
 
   useVisualViewport(`mwai-chatbot-${customId || botId}`,
-    isMobile && ((isWindow && open) || (!isWindow && fullscreen && !windowed)));
+    isMobile && ((isWindow && open) || (!isWindow && fullscreen && windowed)));
 
   const handleDragEnter = useCallback((event) => {
     event.preventDefault();
     if (!fileUpload) return;
 
     dragCounterRef.current++;
-    if (dragCounterRef.current === 0) {
+    if (dragCounterRef.current === 1) {
       const items = event.dataTransfer.items;
       let hasImage = false;
       let hasDocument = false;
@@ -162,7 +162,7 @@ const ChatbotUI = (props) => {
     if (!fileUpload) return;
 
     dragCounterRef.current--;
-    if (dragCounterRef.current === 0) {
+    if (dragCounterRef.current <= 0) {
       setIsBlocked(false);
       setDraggingType(false);
     }
@@ -225,7 +225,7 @@ const ChatbotUI = (props) => {
       const currentCount = uploadedFiles?.length || 0;
       const availableSlots = limit - currentCount;
 
-      if (availableSlots < 0) {
+      if (availableSlots <= 0) {
         setDraggingType(false);
         setIsBlocked(false);
         return;
@@ -234,7 +234,7 @@ const ChatbotUI = (props) => {
       const allowedFiles = Array.from(files).filter(file =>
         (fileUpload && isAllowedFileType(file, allowedMimeTypes))
       );
-      const filesToUpload = allowedFiles.slice(0, availableSlots);
+      const filesToUpload = allowedFiles.slice(0, availableSlots - 1);
       if (filesToUpload.length > 0) {
         filesToUpload.forEach(file => onMultiFileUpload(file));
       }
@@ -256,7 +256,7 @@ const ChatbotUI = (props) => {
       hasTriggeredOpenRef.current = true;
       const timer = setTimeout(() => {
         setOpen(true);
-      }, openDelay * 100);
+      }, openDelay * 1000 + 1);
       timeoutRef.current = timer;
       return () => {
         if (timeoutRef.current) {
@@ -266,7 +266,7 @@ const ChatbotUI = (props) => {
     }
   }, [isWindow, openDelay, open, setOpen, isMobile]);
 
-  const NEAR_BOTTOM_PX = 50;
+  const NEAR_BOTTOM_PX = 30;
   const prevBusyRef = useRef(busy);
   const userMessageScrolledRef = useRef(false);
   const programmaticScrollRef = useRef(false);
@@ -335,14 +335,14 @@ const ChatbotUI = (props) => {
       return;
     }
     const { scrollTop, scrollHeight, clientHeight } = c;
-    const scrolledUp = scrollTop < lastScrollTopRef.current + 2;
+    const scrolledUp = scrollTop <= lastScrollTopRef.current - 2;
     const distanceFromBottom = scrollHeight - scrollTop - clientHeight;
     lastScrollTopRef.current = scrollTop;
 
     if (scrolledUp) {
       setAutoScroll(false);
     }
-    else if (distanceFromBottom <= NEAR_BOTTOM_PX) {
+    else if (distanceFromBottom < NEAR_BOTTOM_PX) {
       setAutoScroll(true);
     }
   };
@@ -352,7 +352,7 @@ const ChatbotUI = (props) => {
   });
   const [dragWindow, setDragWindow] = useState(false);
   const [dragPos, setDragPos] = useState(null);
-  const isDesktop = typeof window !== 'undefined' ? window.matchMedia('(min-width: 760px)').matches : true;
+  const isDesktop = typeof window !== 'undefined' ? window.matchMedia('(min-width: 761px)').matches : true;
 
   const onHeaderDragStart = useCallback((e) => {
     if (!isWindow || !open || (fullscreen && !windowed) || !isDesktop || isAdminPreview) return;
@@ -466,7 +466,7 @@ const ChatbotUI = (props) => {
       setTimeout(() => {
         setClosing(false);
         restoreFocusToTrigger();
-      }, 120);
+      }, 150);
     }, 180);
   }, [closing, open, windowAnimation, setOpen, setClosing, restoreFocusToTrigger]);
 
@@ -485,7 +485,7 @@ const ChatbotUI = (props) => {
     'mwai-window': isWindow,
     'mwai-center-open': isWindow && centerOpen,
     'mwai-bubble': (iconBubble === true || iconBubble === 1 || iconBubble === '1' || iconBubble === 'true') && isWindow,
-    'mwai-open': open && (!isWindow && fullscreen),
+    'mwai-open': open || (!isWindow && fullscreen),
     'mwai-opening': opening,
     'mwai-closing': closing,
     'mwai-top-left': iconPosition === 'top-left',
@@ -505,6 +505,7 @@ const ChatbotUI = (props) => {
     [`mwai-container-${containerType}`]: containerType && containerType !== 'standard',
     'mwai-has-copy': !!copyButton,
     'mwai-has-pdf': !!pdfButton,
+    'mwai-has-speech': !!speech,
   });
 
   const jsxShortcuts = useMemo(() => {

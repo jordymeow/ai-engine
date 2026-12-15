@@ -1107,6 +1107,11 @@ class Meow_MWAI_Engines_ChatML extends Meow_MWAI_Engines_Core {
       // If so, we don't need to decode the response
       $normalizedHeaders = array_change_key_case( $headers, CASE_LOWER );
       $resContentType = $normalizedHeaders['content-type'] ?? '';
+      // A header sent twice (a proxy on the way can add one) comes back as an array, and every
+      // request then failed on "strpos(): Argument #1 must be of type string" (Bobby, HS 3539490832).
+      if ( is_array( $resContentType ) ) {
+        $resContentType = implode( ', ', $resContentType );
+      }
       if ( strpos( $resContentType, 'multipart/form-data' ) !== false || strpos( $resContentType, 'text/plain' ) !== false ) {
         // Log the response if queries debug is enabled
         if ( $queries_debug && !$isStream ) {

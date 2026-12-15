@@ -1,7 +1,7 @@
 <?php
 
 // Params for the chatbot (front and server)
-define( 'MWAI_CHATBOT_FRONT_PARAMS', [ 'id', 'customId', 'aiName', 'userName', 'guestName', 'aiAvatar', 'userAvatar', 'guestAvatar', 'aiAvatarUrl', 'userAvatarUrl', 'guestAvatarUrl', 'textSend', 'textClear', 'imageUpload', 'fileUpload', 'multiUpload', 'maxUploads', 'fileUploads', 'fileSearch', 'allowedMimeTypes', 'mode', 'textInputPlaceholder', 'textEmptyHint', 'textInputMaxLength', 'textCompliance', 'startSentence', 'localMemory', 'themeId', 'window', 'icon', 'iconText', 'iconTextDelay', 'iconTextDuration', 'iconTextOnce', 'iconAlt', 'iconPosition', 'iconSize', 'centerOpen', 'width', 'maxHeight', 'openDelay', 'iconBubble', 'windowAnimation', 'fullscreen', 'copyButton', 'pdfButton', 'headerSubtitle', 'popupTitle', 'containerType', 'headerType', 'messagesType', 'inputType', 'footerType', 'talkMode' ] );
+define( 'MWAI_CHATBOT_FRONT_PARAMS', [ 'id', 'customId', 'aiName', 'userName', 'guestName', 'aiAvatar', 'userAvatar', 'guestAvatar', 'aiAvatarUrl', 'userAvatarUrl', 'guestAvatarUrl', 'textSend', 'textClear', 'imageUpload', 'fileUpload', 'multiUpload', 'maxUploads', 'fileUploads', 'fileSearch', 'allowedMimeTypes', 'mode', 'textInputPlaceholder', 'textEmptyHint', 'textInputMaxLength', 'textCompliance', 'startSentence', 'localMemory', 'themeId', 'window', 'icon', 'iconText', 'iconTextDelay', 'iconTextDuration', 'iconTextOnce', 'iconAlt', 'iconPosition', 'iconSize', 'centerOpen', 'width', 'maxHeight', 'openDelay', 'iconBubble', 'windowAnimation', 'fullscreen', 'copyButton', 'pdfButton', 'speech', 'headerSubtitle', 'popupTitle', 'containerType', 'headerType', 'messagesType', 'inputType', 'footerType', 'talkMode' ] );
 
 define( 'MWAI_CHATBOT_SERVER_PARAMS', [ 'id', 'envId', 'scope', 'mode', 'contentAware', 'context', 'startSentence', 'embeddingsEnvId', 'embeddingsIndex', 'embeddingsNamespace', 'assistantId', 'instructions', 'resolution', 'voice', 'talkMode', 'model', 'temperature', 'maxTokens', 'contextMaxLength', 'maxResults', 'apiKey', 'functions', 'mcpServers', 'tools', 'historyStrategy', 'previousResponseId', 'parentBotId', 'crossSite', 'promptId', 'promptVariables', 'reasoningEffort', 'verbosity' ] );
 
@@ -15,6 +15,7 @@ class Meow_MWAI_Modules_Chatbot {
   private $siteWideChatId = null;
   // Popup chatbots rendered during this request, so wp_footer can tell whether they collide.
   private $renderedPopups = [];
+  private $renderedInline = [];
   // Posts whose content is being rendered right now (a stack, since the_content can nest).
   private $renderingPosts = [];
 
@@ -42,7 +43,7 @@ class Meow_MWAI_Modules_Chatbot {
     $physical_file = trailingslashit( MWAI_PATH ) . 'app/chatbot.js';
     $cache_buster = file_exists( $physical_file ) ? filemtime( $physical_file ) : MWAI_VERSION;
     wp_register_script( 'mwai_chatbot', trailingslashit( MWAI_URL )
-        . 'app/chatbot.js', [ 'wp-element' ], $cache_buster, false );
+        . 'app/chatbot.js', [ 'wp-element', 'wp-i18n' ], $cache_buster, false );
 
     // Actual loading of the scripts
     $hasSiteWideChat = $this->siteWideChatId && $this->siteWideChatId !== 'none';
@@ -203,6 +204,14 @@ class Meow_MWAI_Modules_Chatbot {
       'blocks' => $blocks,
       'usage' => $usage
     ];
+
+    // Proof that this text came from this chatbot, for the Listen button (premium/speech.php).
+    if ( $this->core->speech ) {
+      $speechToken = $this->core->speech->reply_token( $botId, $params['customId'] ?? null, $reply );
+      if ( $speechToken ) {
+        $result['speechToken'] = $speechToken;
+      }
+    }
 
     // Add response ID if available
     if ( !empty( $responseId ) ) {
@@ -1267,6 +1276,11 @@ class Meow_MWAI_Modules_Chatbot {
     if ( in_array( "id={$this->siteWideChatId}", $this->renderedPopups, true ) ) {
       return null;
     }
+    // The page shows this same chatbot inline ([mwai_chatbot id="..." window="false"]): the popup
+    // would be a second copy of the same conversation next to it (Craig, HS 3536143360).
+    if ( in_array( "id={$this->siteWideChatId}", $this->renderedInline, true ) ) {
+      return null;
+    }
     $params = $this->core->get_chatbot( $this->siteWideChatId );
     $clean_params = [];
     if ( !empty( $params ) ) {
@@ -1352,6 +1366,8 @@ class Meow_MWAI_Modules_Chatbot {
       'Try again' => __( 'Try again', 'ai-engine' ),
       'Conversation cleared.' => __( 'Conversation cleared.', 'ai-engine' ),
       'Undo' => __( 'Undo', 'ai-engine' ),
+      'Listen' => __( 'Listen', 'ai-engine' ),
+      'Stop' => __( 'Stop', 'ai-engine' ),
       'Done!' => __( 'Done!', 'ai-engine' ),
       'New Chat' => __( 'New Chat', 'ai-engine' ),
       'No messages yet' => __( 'No messages yet', 'ai-engine' ),
@@ -1448,14 +1464,43 @@ class Meow_MWAI_Modules_Chatbot {
   private function can_override_server_params() {
     $postId = end( $this->renderingPosts );
     if ( empty( $postId ) ) {
+      if ( current_user_can( 'unfiltered_html' ) ) {
+        return true;
+      }
       $isRequestDriven = wp_doing_ajax() || ( defined( 'REST_REQUEST' ) && REST_REQUEST );
-      return !$isRequestDriven || current_user_can( 'unfiltered_html' );
+      return !$isRequestDriven && !$this->request_carries_shortcode();
     }
     $post = get_post( $postId );
     if ( !$post ) {
       return true;
     }
     return user_can( (int) $post->post_author, 'edit_others_posts' );
+  }
+
+  // Core renders visitor text in widgets and passes it through do_shortcode(): on a classic theme
+  // the Search block shows the search term, so /?s=[mwai_chatbot custom_id=x instructions=...]
+  // stored an anonymous visitor's prompt, model and environment (Patchstack, hinhlx, 2026-12).
+  // A shortcode an admin placed never travels in the request, so a request that carries one gets
+  // no server overrides. Decoded a few times: the plugin urldecodes attribute values itself.
+  private function request_carries_shortcode() {
+    $sources = [ $_SERVER['REQUEST_URI'] ?? '', $_SERVER['QUERY_STRING'] ?? '' ];
+    foreach ( [ $_GET, $_POST, $_COOKIE ] as $values ) {
+      $sources[] = wp_json_encode( $values );
+    }
+    foreach ( $sources as $text ) {
+      $text = (string) $text;
+      for ( $i = 0; $i < 3; $i++ ) {
+        if ( stripos( str_replace( '\\', '', $text ), 'mwai_chatbot' ) !== false ) {
+          return true;
+        }
+        $decoded = urldecode( $text );
+        if ( $decoded === $text ) {
+          break;
+        }
+        $text = $decoded;
+      }
+    }
+    return false;
   }
 
   // Outside post content (widgets, templates, theme code) a shortcode may create a custom
@@ -1531,7 +1576,7 @@ class Meow_MWAI_Modules_Chatbot {
     // Parameters that support HTML content
     $htmlParams = ['textCompliance'];
     // Boolean parameters that need special handling
-    $booleanParams = ['window', 'copyButton', 'pdfButton', 'fullscreen', 'localMemory', 'iconBubble', 'centerOpen',
+    $booleanParams = ['window', 'copyButton', 'pdfButton', 'speech', 'fullscreen', 'localMemory', 'iconBubble', 'centerOpen',
       'imageUpload', 'fileUpload', 'multiUpload', 'fileSearch'];
 
     foreach ( MWAI_CHATBOT_FRONT_PARAMS as $param ) {
@@ -1631,7 +1676,7 @@ class Meow_MWAI_Modules_Chatbot {
       'themeId',  // Theme selection
       'window', 'icon', 'iconText', 'iconTextDelay', 'iconTextDuration', 'iconTextOnce', 'iconAlt', 'iconPosition',  // Window/icon settings
       'centerOpen', 'width', 'openDelay', 'iconBubble', 'windowAnimation', 'fullscreen',  // Window behavior
-      'copyButton', 'pdfButton', 'headerSubtitle', 'popupTitle',  // UI features
+      'copyButton', 'pdfButton', 'speech', 'headerSubtitle', 'popupTitle',  // UI features
       'containerType', 'headerType', 'messagesType', 'inputType', 'footerType'  // UI style variants
     ];
 
@@ -1718,6 +1763,9 @@ class Meow_MWAI_Modules_Chatbot {
     // underneath is revealed next to the open window. Remember them so we can say so below.
     if ( !empty( $frontParams['window'] ) ) {
       $this->renderedPopups[] = $customId ? "custom_id={$customId}" : "id={$botId}";
+    }
+    else if ( !$customId ) {
+      $this->renderedInline[] = "id={$botId}";
     }
 
     $containerClass = !empty( $frontParams['window'] ) ? 'mwai-chatbot-container mwai-popup-container' : 'mwai-chatbot-container';

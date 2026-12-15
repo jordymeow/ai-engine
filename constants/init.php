@@ -59,6 +59,12 @@ define( 'MWAI_CHATBOT_DEFAULT_PARAMS', [
   'maxResults' => 1,
   'apiKey' => null,
   'voice' => null,
+  // Speech (Listen button)
+  'speech' => false,
+  'speechEnvId' => '',
+  'speechModel' => 'gemini-3.8-flash-lite-tts',
+  'speechVoice' => 'Sulafat',
+  'speechStyle' => '',
   // Orchestration
   'functions' => [],
   'mcpServers' => [],

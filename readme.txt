@@ -5,7 +5,7 @@ Donate link: https://www.patreon.com/meowapps
 Requires at least: 6.0
 Tested up to: 7.2
 Requires PHP: 8.1
-Stable tag: 4.0.1
+Stable tag: 4.0.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -242,6 +242,22 @@ Start with the [Basics guide](https://ai.thehiddendocs.com/basics/) for installa
 Report security vulnerabilities through the [Patchstack Vulnerability Disclosure Program](https://patchstack.com/database/vdp/9e5fbbbc-964a-4204-8bc0-198f21284efd).
 
 == Changelog ==
+
+= 4.0.2 (2026/12/15) =
+* Fix: Security: Chatbot instructions and model could be set by a visitor through a crafted search on classic themes (thanks hinhlx and Patchstack).
+* Add: Chatbot: Listen button reads replies aloud with a Gemini voice and your own style instructions (enable Speech in Settings, then per chatbot).
+* Add: Knowledge: Titles are now part of each entry's vector, chatbots also get entries matching the exact words of a short search (thanks Patrick).
+* Add: Knowledge: Chatbots now receive the title and link of each match, so they can point to the source page.
+* Update: Forms: AI Forms now use your site's own styles by default, with theme-styled buttons; forms already using a chatbot look keep it.
+* Update: Chatbot: Bigger microphone and Listen buttons on phones and tablets, with Listen always visible on replies (thanks Craig).
+* Update: Chatbot: The yellow button of the macOS-style header returns a full-screen chat to popup size, and closes it otherwise (thanks Ryosuke).
+* Fix: Forms: Keep working on cached pages and after a day open, and an unknown form now asks for a refresh instead of sending an empty prompt (thanks Kevin).
+* Fix: Chatbot: The site-wide chatbot no longer shows as a popup on a page that already embeds it inline (thanks Craig).
+* Fix: Compatibility: AI Forms and chatbots work again with SiteGround Optimizer (thanks Lance), and Wordfence no longer flags the image upscaling code (thanks Sharif).
+* Fix: Engines: Headers sent twice no longer cause a strpos error, which broke Gemini embeddings and Move Environment (thanks Bobby).
+* Fix: Anthropic: Claude 5 models no longer fail after a function call when Code Interpreter or MCP servers are on (thanks Fred).
+* Fix: MCP: The connections table is created again by itself, so ChatGPT and Claude can sign in (thanks Zahid).
+* Fix: Admin: Dashboard and MCP tab count the same connections, popup chatbots open in the Chatbots preview, and Knowledge opens on the default environment.
 
 = 4.0.1 (2026/12/12) =
 * Add: Image Studio: Nano Banana 3 support, editing with Google models, the photo's shape kept, plus Upscale and Select object.

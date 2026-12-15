@@ -32,6 +32,9 @@ class Meow_MWAI_Core {
   public $discussions = null;
   public $search = null;
   public $advisor = null;
+  public $security = null;
+  // Pro, set when Speech Synthesis is on.
+  public $speech = null;
 
   // Service instances for improved architecture
   public $responseIdManager = null;
@@ -92,7 +95,7 @@ class Meow_MWAI_Core {
       session_start();
     }
 
-    new Meow_MWAI_Modules_Security( $this );
+    $this->security = new Meow_MWAI_Modules_Security( $this );
 
     // REST API
     if ( $this->is_rest ) {
@@ -254,6 +257,13 @@ class Meow_MWAI_Core {
 
     // Runs after every module above has had its chance to register its own shortcodes.
     add_action( 'init', [ $this, 'neutralize_orphan_shortcodes' ], 99 );
+
+    // SiteGround Optimizer re-minifies our already minified bundles, and its minifier reorders
+    // declarations: the chatbot then crashed with "Cannot access 'w' before initialization"
+    // (Lance, HS 3543206569). Our files are built for production, so it leaves them alone.
+    add_filter( 'sgo_js_minify_exclude', function ( $handles ) {
+      return array_merge( (array) $handles, [ 'mwai_chatbot', 'mwai_forms', 'mwai_embed', 'mwai_highlight' ] );
+    } );
     add_filter( 'render_block_ai-engine/form-container', [ $this, 'hide_orphan_form_container' ] );
 
   }
@@ -1759,7 +1769,7 @@ class Meow_MWAI_Core {
     $keepLineReturnsFields = [ 'instructions' ];
     $whiteSpacedFields = [ 'context' ];
     // Boolean fields that need proper conversion
-    $booleanFields = [ 'window', 'copyButton', 'pdfButton', 'fullscreen', 'localMemory', 'iconBubble', 'centerOpen',
+    $booleanFields = [ 'window', 'copyButton', 'pdfButton', 'speech', 'fullscreen', 'localMemory', 'iconBubble', 'centerOpen',
       'imageUpload', 'fileUpload', 'multiUpload', 'fileSearch', 'contentAware', 'aiAvatar', 'userAvatar', 'guestAvatar' ];
     foreach ( $chatbots as &$chatbot ) {
       foreach ( $chatbot as $key => &$value ) {

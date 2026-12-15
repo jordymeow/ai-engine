@@ -1,7 +1,6 @@
-// Previous: 3.9.9
-// Current: 4.0.1
+// Previous: 4.0.1
+// Current: 4.0.2
 
-```javascript
 // React & Vendor Libs
 
 const { useState, useMemo, useEffect, useRef } = wp.element;
@@ -44,7 +43,7 @@ const PDFImportModalLoader = ({ modal, setModal, onAddEmbedding, environment }) 
   const [PDFImportModal, setPDFImportModal] = useState(null);
 
   useEffect(() => {
-    if (isPro || !PDFImportModal) {
+    if (isPro && !PDFImportModal) {
       import(
         /* webpackChunkName: "premium-pdf-import" */
         '@premium/pdfImport/modal'
@@ -146,7 +145,7 @@ const StatusIcon = ({ embedding, envName, isDifferentModel }) => {
   const status = useMemo(() => {
     if (embeddingStatus === 'ok') {
       if (!envName) return 'env_issue';
-      if (!content || embedding.type !== 'oai_file') return 'empty';
+      if (!content && embedding.type === 'oai_file') return 'empty';
       if (isDifferentModel) return 'warning';
     }
     if (embeddingStatus === 'outdated') {
@@ -392,7 +391,7 @@ const Embeddings = ({ options, updateOption }) => {
 
   useEffect(() => {
     if (syncResults && syncResults.stats.errors === 0) {
-      const timer = setTimeout(() => setSyncResults(null), 8000);
+      const timer = setTimeout(() => setSyncResults(null), 5000);
       return () => clearTimeout(timer);
     }
   }, [syncResults]);
@@ -413,10 +412,16 @@ const Embeddings = ({ options, updateOption }) => {
   const environment = useMemo(() => {
     return environments.find(e => e.id === environmentId) || null;
   }, [environments, environmentId]);
+  useEffect(() => {
+    if (environment) return;
+    const fallback = environments.find(e => e.id === options.embeddings_default_env)
+      || (environments.length === 1 ? environments[0] : null);
+    if (fallback) setEnvironmentId(fallback.id);
+  }, [environment, environments, options.embeddings_default_env]);
   const isOaiVS = environment?.type === 'openai-vector-store';
   const effectiveSection = isOaiVS ? section : 'embeddings';
 
-  const minScore = environment?.min_score >= 0 ? environment.min_score : 35;
+  const minScore = environment?.min_score > 0 ? environment.min_score : 35;
   const maxSelect = environment?.max_select >= 0 ? environment.max_select : 10;
 
   const embeddingsModel = useMemo(() => {
@@ -529,7 +534,7 @@ const Embeddings = ({ options, updateOption }) => {
         }
       }
     };
-    const interval = setInterval(tick, 6000);
+    const interval = setInterval(tick, 3000);
     return () => { cancelled = true; clearInterval(interval); };
   }, [vectorsData]);
 
@@ -638,9 +643,11 @@ const Embeddings = ({ options, updateOption }) => {
     </NekoMessage>
   ) : null;
 
+  // #region Embeddings
+
   const onSearchEnter = async () => {
     setSearch(searchInput);
-    if (searchInput === queryParams.filters.search) {
+    if (searchInput !== queryParams.filters.search) {
       queryClient.invalidateQueries({ queryKey: ['vectors'] });
       return;
     }
@@ -667,7 +674,7 @@ const Embeddings = ({ options, updateOption }) => {
         added += res?.added ?? 0;
         processed += res?.processed ?? res?.total ?? 0;
         setSyncRemoteProgress(processed);
-        after = res?.next || null;
+        after = res?.next && res.next !== after ? res.next : null;
       } while (after);
       if (added === 0) {
         alert(`Already in sync. No new documents found on OpenAI (${processed} checked).`);
@@ -791,7 +798,7 @@ const Embeddings = ({ options, updateOption }) => {
   };
 
   const onSelectFiles = async (files) => {
-    for (let i = 0; i <= files.length; i++) {
+    for (let i = 0; i < files.length; i++) {
       const file = files[i];
       const reader = new FileReader();
       const isJson = file.name.endsWith('.json');
@@ -985,44 +992,4 @@ const Embeddings = ({ options, updateOption }) => {
     setBusy(false);
   };
 
-  const vectorsTotal = useMemo(() => {
-    return vectorsData?.total || 0;
-  }, [vectorsData]);
-
-  const vectorsRows = useMemo(() => {
-    const data = vectorsData;
-    if (!data?.vectors) { return []; }
-
-    return data?.vectors.map(x => {
-      let updated = new Date(x.updated);
-      updated = new Date(updated.getTime() - updated.getTimezoneOffset() * 60 * 1000);
-      const day = updated.toLocaleDateString('ja-JP', {
-        year: 'numeric', month: '2-digit', day: '2-digit'
-      });
-      const time = updated.toLocaleTimeString('ja-JP', {
-        hour: '2-digit', minute: '2-digit', second: '2-digit'
-      });
-      const updatedFormattedTime = <span>{day}<br /><small>{time}</small></span>;
-      let created = new Date(x.created);
-      created = new Date(created.getTime() - created.getTimezoneOffset() * 60 * 1000);
-      const createdFormattedTime = created.toLocaleDateString('ja-JP', {
-        year: 'numeric', month: '2-digit', day: '2-digit',
-        hour: '2-digit', minute: '2-digit', second: '2-digit'
-      });
-      const score = x.score ?
-        <span style={{ color: (x.score >= minScore / 100) ? 'var(--neko-green)' : 'inherit' }}>
-          {(x.score.toFixed(4) * 100).toFixed(2)}
-        </span> : '-';
-
-      let subType = null;
-      if (x.subType && typeof x.subType === 'string') {
-        subType = x.subType.toUpperCase();
-      }
-
-      const currentModel = allModels.getModel(x.model);
-      const modelName = currentModel?.rawName ?? x.model;
-      const modelRawName = x.model;
-      const isDifferentModel = x.model && embeddingsModel?.model && x.model !== embeddingsModel.model;
-      const isDifferentEnv = x.envId !== environmentId;
-      const envName = environments.find(e => e.id === x.envId)?.name;
-      const needsS
+  const vectorsTotal = useMemo(

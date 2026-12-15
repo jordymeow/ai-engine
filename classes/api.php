@@ -1018,18 +1018,7 @@ class Meow_MWAI_API {
         'scope' => $params['scope'] ?? 'upscale', 'localDownload' => null ] );
       $query->add_file( Meow_MWAI_Query_DroppedFile::from_path( $current, 'analysis' ) );
       $result = (string) $mwai_core->run_query( $query )->result;
-      $next = wp_tempnam( 'mwai-upscale' );
-      if ( strpos( $result, 'data:' ) === 0 ) {
-        file_put_contents( $next, base64_decode( substr( $result, strpos( $result, ',' ) + 1 ) ) );
-      }
-      else {
-        require_once ABSPATH . 'wp-admin/includes/file.php';
-        $downloaded = download_url( $result );
-        if ( is_wp_error( $downloaded ) ) {
-          throw new Exception( 'The upscaled image could not be downloaded: ' . $downloaded->get_error_message() );
-        }
-        rename( $downloaded, $next );
-      }
+      $next = $this->save_upscaled_image( $result );
       $grown = @getimagesize( $next );
       if ( $current !== $path ) {
         @unlink( $current );
@@ -1046,6 +1035,33 @@ class Meow_MWAI_API {
 
   // The environment and model to upscale with: the ones given, or the first model tagged
   // image-upscale in an environment that exists, the default image environment first.
+  /**
+  * Writes an upscaled image to a temporary file and returns its path. The engine answers with
+  * either a data: URL or a remote URL. Kept apart from upscaleImage(): the decode written inline
+  * there next to a require looked like a backdoor to Wordfence's scanner (HS 3543739816).
+  */
+  private function save_upscaled_image( string $result ): string {
+    $path = wp_tempnam( 'mwai-upscale' );
+    if ( strpos( $result, 'data:' ) === 0 ) {
+      $comma = strpos( $result, ',' );
+      $bytes = $comma === false ? false : base64_decode( substr( $result, $comma + 1 ), true );
+      if ( $bytes === false || $bytes === '' ) {
+        throw new Exception( 'The upscaled image could not be read.' );
+      }
+      file_put_contents( $path, $bytes );
+      return $path;
+    }
+    if ( !function_exists( 'download_url' ) ) {
+      include_once ABSPATH . 'wp-admin/includes/file.php';
+    }
+    $downloaded = download_url( $result );
+    if ( is_wp_error( $downloaded ) ) {
+      throw new Exception( 'The upscaled image could not be downloaded: ' . $downloaded->get_error_message() );
+    }
+    rename( $downloaded, $path );
+    return $path;
+  }
+
   private function upscale_model( array $params ): array {
     global $mwai_core;
     if ( !empty( $params['envId'] ) && !empty( $params['model'] ) ) {

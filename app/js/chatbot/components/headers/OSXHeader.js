@@ -1,11 +1,11 @@
-// Previous: 3.0.7
-// Current: 3.8.1
+// Previous: 3.8.1
+// Current: 4.0.2
 
 /**
  * OSXHeader Component
  * 
  * MacOS-style header with traffic light buttons (red, yellow, green).
- * - Red (close) and Yellow (minimize) both close/minimize the chatbot
+ * - Red closes the chatbot; Yellow brings a full-screen chat back to the popup size, or closes it
  * - Green (maximize) toggles between windowed and fullscreen when chatbot is open
  * Visual: compact bar intended to sit above theme headers (e.g., Timeless big header).
  * Maintenance: if the macOS header visuals change, also update the injected CSS

@@ -673,7 +673,7 @@ class Meow_MWAI_Engines_Anthropic extends Meow_MWAI_Engines_ChatML {
         }
       }
 
-      $this->maybe_add_web_search( $body, $query );
+      $this->add_server_tools( $body, $query );
 
       // To avoid errors with Anthropic's API, we need to replace empty arrays with empty objects
       // Note: We've already handled tool_use inputs above, so no need to process them again
@@ -720,80 +720,91 @@ class Meow_MWAI_Engines_Anthropic extends Meow_MWAI_Engines_ChatML {
 
       $body['messages'] = $this->build_messages( $query );
 
-      // Add MCP servers if available
-      if ( isset( $query->mcpServers ) && is_array( $query->mcpServers ) && !empty( $query->mcpServers ) ) {
-        $mcp_envs = $this->core->get_option( 'mcp_envs' );
-        $this->mcpServerNames = []; // Reset MCP server names
-
-        // Resolve all MCP servers from their IDs
-        $resolved_servers = [];
-        foreach ( $query->mcpServers as $mcpServer ) {
-          if ( isset( $mcpServer['id'] ) ) {
-            foreach ( $mcp_envs as $env ) {
-              if ( $env['id'] === $mcpServer['id'] ) {
-                $resolved_servers[] = $env;
-                break;
-              }
-            }
-          }
-        }
-
-        // Allow filtering the full list of MCP servers
-        $resolved_servers = apply_filters( 'mwai_ai_mcp_servers', $resolved_servers, $query );
-
-        // Build API-specific MCP config
-        $body['mcp_servers'] = [];
-        foreach ( $resolved_servers as $env ) {
-          $mcp_config = [
-            'type' => 'url',
-            'url' => $env['url'],
-            'name' => $env['name'],
-            'tool_configuration' => [
-              'enabled' => true
-            ]
-          ];
-
-          // Add authorization token if available
-          if ( !empty( $env['token'] ) ) {
-            $mcp_config['authorization_token'] = $env['token'];
-          }
-
-          $body['mcp_servers'][] = $mcp_config;
-          $this->mcpServerNames[] = $env['name']; // Track MCP server names
-        }
-      }
-
-      // Add code_execution tool if code_interpreter is enabled
-      if ( !empty( $query->tools ) && is_array( $query->tools ) && in_array( 'code_interpreter', $query->tools ) ) {
-        if ( !isset( $body['tools'] ) ) {
-          $body['tools'] = [];
-        }
-        $body['tools'][] = [
-          'type' => 'code_execution_20250825',
-          'name' => 'code_execution'
-        ];
-        // Anthropic recommends a system-prompt hint whenever code_execution is
-        // paired with user-defined tools, otherwise Claude often refuses to
-        // use the sandbox because it can't tell which environment to run in.
-        // https://platform.claude.com/docs/en/docs/agents-and-tools/tool-use/code-execution-tool
-        $code_exec_hint = 'You have the built-in code_execution tool, which runs Python and bash commands'
-          . ' in an Anthropic-hosted sandboxed container. Use it whenever computation, shell commands,'
-          . ' file processing, or data analysis would help. It is separate from any client-provided'
-          . ' functions; state is not shared between them.';
-        if ( !isset( $body['system'] ) ) {
-          $body['system'] = [];
-        }
-        $body['system'][] = [ 'type' => 'text', 'text' => $code_exec_hint ];
-        Meow_MWAI_Logging::log( 'Anthropic: Added code_execution tool to request' );
-      }
-
-      $this->maybe_add_web_search( $body, $query );
+      $this->add_server_tools( $body, $query );
 
       return $body;
     }
     else {
       throw new Exception( 'AI Engine: Unsupported query type.' );
     }
+  }
+
+  /**
+  * MCP servers, code execution and web search, for the first request and for every follow-up
+  * after a function call alike. The follow-up only had web search: with Code Interpreter or MCP
+  * on, its tools and system prompt differed from the first request's, and Claude 5 refused the
+  * thinking block it had signed there ("Invalid signature in thinking block... The system
+  * prompt and the tools list both differ", Fred, HS 3543187740).
+  */
+  private function add_server_tools( &$body, $query ) {
+    // Add MCP servers if available
+    if ( isset( $query->mcpServers ) && is_array( $query->mcpServers ) && !empty( $query->mcpServers ) ) {
+      $mcp_envs = $this->core->get_option( 'mcp_envs' );
+      $this->mcpServerNames = []; // Reset MCP server names
+
+      // Resolve all MCP servers from their IDs
+      $resolved_servers = [];
+      foreach ( $query->mcpServers as $mcpServer ) {
+        if ( isset( $mcpServer['id'] ) ) {
+          foreach ( $mcp_envs as $env ) {
+            if ( $env['id'] === $mcpServer['id'] ) {
+              $resolved_servers[] = $env;
+              break;
+            }
+          }
+        }
+      }
+
+      // Allow filtering the full list of MCP servers
+      $resolved_servers = apply_filters( 'mwai_ai_mcp_servers', $resolved_servers, $query );
+
+      // Build API-specific MCP config
+      $body['mcp_servers'] = [];
+      foreach ( $resolved_servers as $env ) {
+        $mcp_config = [
+          'type' => 'url',
+          'url' => $env['url'],
+          'name' => $env['name'],
+          'tool_configuration' => [
+            'enabled' => true
+          ]
+        ];
+
+        // Add authorization token if available
+        if ( !empty( $env['token'] ) ) {
+          $mcp_config['authorization_token'] = $env['token'];
+        }
+
+        $body['mcp_servers'][] = $mcp_config;
+        $this->mcpServerNames[] = $env['name']; // Track MCP server names
+      }
+    }
+
+    // Add code_execution tool if code_interpreter is enabled
+    if ( !empty( $query->tools ) && is_array( $query->tools ) && in_array( 'code_interpreter', $query->tools ) ) {
+      if ( !isset( $body['tools'] ) ) {
+        $body['tools'] = [];
+      }
+      $body['tools'][] = [
+        'type' => 'code_execution_20250825',
+        'name' => 'code_execution'
+      ];
+      // Anthropic recommends a system-prompt hint whenever code_execution is
+      // paired with user-defined tools, otherwise Claude often refuses to
+      // use the sandbox because it can't tell which environment to run in.
+      // https://platform.claude.com/docs/en/docs/agents-and-tools/tool-use/code-execution-tool
+      $code_exec_hint = 'You have the built-in code_execution tool, which runs Python and bash commands'
+        . ' in an Anthropic-hosted sandboxed container. Use it whenever computation, shell commands,'
+        . ' file processing, or data analysis would help. It is separate from any client-provided'
+        . ' functions; state is not shared between them.';
+      if ( !isset( $body['system'] ) ) {
+        $body['system'] = [];
+      }
+      $body['system'][] = [ 'type' => 'text', 'text' => $code_exec_hint ];
+      Meow_MWAI_Logging::log( 'Anthropic: Added code_execution tool to request' );
+    }
+
+    $this->maybe_add_web_search( $body, $query );
   }
 
   protected function stream_data_handler( $json ) {

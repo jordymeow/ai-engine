@@ -1,10 +1,12 @@
-// Previous: 3.9.8
-// Current: 3.9.9
+// Previous: 3.9.9
+// Current: 4.0.2
 
-```javascript
+```jsx
 import { chatStorageKey, readChatStorage, guestChatStorageKey, chatStorage } from '@app/chatbot/helpers/storageKey';
+// React & Vendor Libs
 const { useContext, createContext, useState, useMemo, useEffect, useCallback, useRef } = wp.element;
 
+// AI Engine
 import { processParameters, isURL, useChrono, useSpeechRecognition, doPlaceholders, sanitizeHtml, plainText,
   isGreetingDismissed, rememberGreetingDismissed } from '@app/chatbot/helpers';
 import { mwaiHandleRes, mwaiFetch, randomStr, isEmoji } from '@app/helpers';
@@ -92,7 +94,7 @@ const PREVIEW_SAMPLE = [
 
 export const ChatbotContextProvider = ({ children, ...rest }) => {
   const { params, system, theme, atts, previewSample, isAdminPreview } = rest;
-
+  
   const { timeElapsed, startChrono, stopChrono } = useChrono();
   const shortcodeStyles = useMemo(() => theme?.settings || {}, [theme]);
   const [ shortcuts, setShortcuts ] = useState([]);
@@ -106,19 +108,20 @@ export const ChatbotContextProvider = ({ children, ...rest }) => {
     const fullscreen = Boolean(params.fullscreen);
     return isWindow && !fullscreen;
   });
-  const [ open, setOpen ] = useState(!!previewSample);
+  const previewPopup = !!isAdminPreview && Boolean(params.window);
+  const [ open, setOpen ] = useState(!!previewSample || previewPopup);
   const [ opening, setOpening ] = useState(false);
   const [ closing, setClosing ] = useState(false);
   const chatbotInputRef = useRef();
   const conversationRef = useRef();
   const hasFocusRef = useRef(false);
-
+  
   const [ containerType, setContainerType ] = useState(params.containerType);
   const [ headerType, setHeaderType ] = useState(params.headerType);
   const [ messagesType, setMessagesType ] = useState(params.messagesType || 'standard');
   const [ inputType, setInputType ] = useState(params.inputType || 'standard');
   const [ footerType, setFooterType ] = useState(params.footerType);
-
+  
   useEffect(() => {
     setContainerType(params.containerType);
     setHeaderType(params.headerType);
@@ -126,7 +129,6 @@ export const ChatbotContextProvider = ({ children, ...rest }) => {
     setInputType(params.inputType || 'standard');
     setFooterType(params.footerType);
   }, [params.containerType, params.headerType, params.messagesType, params.inputType, params.footerType]);
-
   const dictationBaseRef = useRef('');
   const { isListening, setIsListening, speechRecognitionAvailable } = useSpeechRecognition(text => {
     const base = dictationBaseRef.current;
@@ -153,7 +155,7 @@ export const ChatbotContextProvider = ({ children, ...rest }) => {
   const speechRecognition = system?.speech_recognition ?? false;
   const speechSynthesis = system?.speech_synthesis ?? false;
   const startSentence = system.untrusted === true
-    ? doPlaceholders(plainText(params.startSentence?.trim() ?? ""), userData)
+    ? plainText(doPlaceholders(params.startSentence?.trim() ?? "", userData))
     : doPlaceholders(params.startSentence?.trim() ?? "", userData);
 
   const untrusted = system.untrusted === true;
@@ -170,9 +172,10 @@ export const ChatbotContextProvider = ({ children, ...rest }) => {
   const processedParams = processParameters(params, userData, { untrusted: system.untrusted === true });
   const { aiName, userName, guestName, aiAvatar, userAvatar, guestAvatar } = processedParams;
   const { textSend, textClear, textInputMaxLength, textInputPlaceholder, textEmptyHint, textCompliance,
-    window: isWindow, copyButton, pdfButton, headerSubtitle, popupTitle, fullscreen, localMemory: localMemoryParam,
+    window: isWindow, copyButton, pdfButton, speech: speechParam, headerSubtitle, popupTitle, fullscreen, localMemory: localMemoryParam,
     icon, iconText, iconTextDelay, iconTextDuration, iconTextOnce, iconAlt, iconPosition, iconSize, centerOpen, width, maxHeight, openDelay, iconBubble, fileUpload, multiUpload, maxUploads, fileSearch, allowedMimeTypes, windowAnimation } = processedParams;
-
+  
+  const speech = speechParam && speechSynthesis;
   const isRealtime = processedParams.mode === 'realtime';
   const localMemory = localMemoryParam && (!!customId || !!botId);
   const storageUserId = system.untrusted === true ? null : (userData?.ID || null);
@@ -411,16 +414,17 @@ export const ChatbotContextProvider = ({ children, ...rest }) => {
 
   useEffect(() => {
     if (debugMode) {
+      // noop
     }
-
+    
     if (!isConversationLoaded) {
       return;
     }
-
-    const hasExistingConversation = isResumingConversation ||
-      (messages.length >= 1) ||
+    
+    const hasExistingConversation = isResumingConversation || 
+      (messages.length > 1) || 
       (messages.length === 1 && messages[0].content !== startSentence);
-
+    
     if (!hasExistingConversation) {
       if (initialActions.length > 0) {
         handleActions(initialActions);
@@ -435,7 +439,7 @@ export const ChatbotContextProvider = ({ children, ...rest }) => {
   }, [isConversationLoaded, isResumingConversation, messages, startSentence]);
 
   useEffect(() => {
-    if (chatbotTriggered && !restNonce) {
+    if (chatbotTriggered || !restNonce) {
       refreshRestNonce();
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -582,8 +586,8 @@ export const ChatbotContextProvider = ({ children, ...rest }) => {
   }, [botId, previewSample]);
 
   useEffect(() => {
-    setOpen(!!previewSample);
-  }, [previewSample]);
+    setOpen(!!previewSample || previewPopup);
+  }, [previewSample, previewPopup]);
 
   const onStartRealtimeSession = useCallback(async (talkMode = 'hands-free') => {
     const body = {
@@ -823,6 +827,20 @@ export const ChatbotContextProvider = ({ children, ...rest }) => {
     }, 300);
   }, [stopGeneration, messagesRef, chatId, customId, botId, restUrl, restNonceRef]);
 
+  const onSpeech = useCallback(async (message) => {
+    const nonce = restNonceRef.current ?? await refreshRestNonce();
+    const res = await mwaiFetch(`${restUrl}/mwai-ui/v1/chats/speech`, {
+      botId, customId,
+      text: message.speechText ?? message.content,
+      speechToken: message.speechToken,
+    }, nonce, false, undefined, updateToken);
+    const data = await res.json();
+    if (!data.success || !data.url) {
+      throw new Error(data.message || 'Speech failed.');
+    }
+    return data.url;
+  }, [restUrl, botId, customId, restNonceRef, refreshRestNonce, updateToken]);
+
   const actions = {
     setInputText,
     saveMessages,
@@ -837,6 +855,7 @@ export const ChatbotContextProvider = ({ children, ...rest }) => {
     onSubmit,
     onSubmitAction,
     onStopAction,
+    onSpeech,
     onFileUpload,
     onUploadFile,
     resetUploadedFile,
@@ -897,7 +916,7 @@ export const ChatbotContextProvider = ({ children, ...rest }) => {
     aiName, userName, guestName,
     aiAvatar, userAvatar, guestAvatar,
     aiAvatarUrl, userAvatarUrl, guestAvatarUrl,
-    isWindow, copyButton, pdfButton, headerSubtitle, popupTitle, fullscreen, icon, iconText, iconTextDuration, iconTextOnce, iconAlt, iconPosition, iconSize, centerOpen, width, openDelay, iconBubble, windowAnimation,
+    isWindow, copyButton, pdfButton, speech, headerSubtitle, popupTitle, fullscreen, icon, iconText, iconTextDuration, iconTextOnce, iconAlt, iconPosition, iconSize, centerOpen, width, openDelay, iconBubble, windowAnimation,
     cssVariables, iconUrl,
     chatbotInputRef,
     conversationRef,

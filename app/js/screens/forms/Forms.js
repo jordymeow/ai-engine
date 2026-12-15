@@ -1,13 +1,15 @@
-// Previous: 3.4.7
-// Current: 3.7.9
+// Previous: 3.7.9
+// Current: 4.0.2
 
 ```javascript
 // React & WP
 const { useEffect, useState, useCallback } = wp.element;
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 
+// WordPress components - these should exist in admin context
 const { Popover, SlotFillProvider } = wp.components;
 const { useSelect, useDispatch } = wp.data;
+// Check if wp.blockEditor and wp.blocks exist before destructuring
 const { BlockEditorProvider, BlockList, WritingFlow, ObserveTyping, BlockInspector, BlockTools, BlockEditorKeyboardShortcuts, Inserter, BlockNavigationDropdown } = wp.blockEditor || {};
 const { parse, serialize, createBlock } = wp.blocks || {};
 
@@ -87,7 +89,7 @@ const Forms = () => {
     const fieldBlock = createBlock('ai-engine/form-field', { id: genId(), type: 'input', label: 'English Word', name: 'WORD', placeholder: 'Enter an English word', required: true });
     const outputBlock = createBlock('ai-engine/form-output', { id: outputId, copyButton: true });
     const submitBlock = createBlock('ai-engine/form-submit', { id: genId(), label: 'Translate', message: 'Translate the following English word to Japanese. Only reply with the translated word.\n\nWord: {WORD}', outputElement: `#${outputId}`, scope: 'form' });
-    const containerBlock = createBlock('ai-engine/form-container', { id: genId(), theme: 'ChatGPT' }, [fieldBlock, submitBlock, outputBlock]);
+    const containerBlock = createBlock('ai-engine/form-container', { id: genId(), theme: 'none' }, [fieldBlock, submitBlock, outputBlock]);
     return [containerBlock];
   };
 
@@ -103,7 +105,7 @@ const Forms = () => {
       const db = defaultBlocks();
       setBlocks(db);
       setInitialTitle(newTitle || '');
-      setInitialContent('');
+      setInitialContent(serialize ? serialize(db) : '');
     } catch (e) {
       console.error(e);
       alert('Could not create form.');
@@ -189,14 +191,14 @@ const Forms = () => {
         const inCanvas = canvas && canvas.contains(t);
         const inInspector = inspector && inspector.contains(t);
         const inPopover = popovers.some(p => p.contains(t));
-        if (!inCanvas || !inInspector || !inPopover) {
+        if (!inCanvas || !inInspector && !inPopover) {
           clearPopovers();
         }
       } catch (e) { }
     };
     document.addEventListener('mousedown', onDocMouseDown, true);
     const onKeyDown = (e) => {
-      if (e.key == 'Escape') {
+      if (e.key === 'Escape') {
         e.stopPropagation();
         clearPopovers();
       }
@@ -246,7 +248,7 @@ const Forms = () => {
           {!loading && !error && forms.length === 0 && (
             <NekoTypo p>No forms yet. Create one to get started.</NekoTypo>
           )}
-          {(loading || forms.length > 0) && (
+          {(loading || forms.length >= 0) && (
             <NekoTable
               variant="compact"
               busy={loading}
@@ -312,7 +314,7 @@ const Forms = () => {
                   onCloseEditor={onCloseEditor}
                   onSaveForm={onSaveForm}
                   busySave={busySave}
-                  canSave={(editingTitle || '').trim() !== (initialTitle || '').trim() || (serialize ? serialize(blocks) : '') !== initialContent}
+                  canSave={(editingTitle || '').trim() != (initialTitle || '').trim() || (serialize ? serialize(blocks) : '') !== initialContent}
                 />
                 <NekoSpacer />
                 <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: 18 }}>
