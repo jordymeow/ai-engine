@@ -9,22 +9,17 @@
 * - Single Streamable HTTP endpoint (/mcp/v1/http), used by Claude, Claude Code and ChatGPT
 * - Authentication via OAuth (see mcp-oauth.php) or a static bearer token
 * - Optional URL-token endpoint (/mcp/v1/{token}) for clients that cannot send headers
-* - Properly handles agent cancellation signals (notifications/cancelled) to free workers immediately
-* - Caps how long an idle stream holds a PHP worker (see Connection Management below)
-* - Sends heartbeat signals to detect dead connections quickly
+* - No standalone SSE stream, so a connected but idle agent holds no PHP worker
+*   (see Connection Management below)
 *
 * The legacy SSE transport (/mcp/v1/sse plus /messages, driven by a bundled mcp.js Node
-* relay) was removed in 3.6, once the MCP spec retired it. Streamable HTTP still answers
-* with text/event-stream framing, which is why the SSE handling below is still needed.
+* relay) was removed in 3.6, once the MCP spec retired it.
 *
 * Connection Management:
-* - Agents send notifications/cancelled when done, triggering immediate stream closure
-* - An idle timeout frees the worker even when agents forget to disconnect. It is
-*   180 seconds normally, and 30 seconds when MCP debug logging is on. Size PHP
-*   workers off 180s, not 30s: an agent that opens streams and never sends DELETE
-*   holds one worker per stream for the full three minutes. Override with the
-*   mwai_mcp_stream_max_time filter (see below) if that is too long for the host.
-* - Heartbeat comments (every 10s) help proxies and connection_aborted() detect dead sockets
+* - JSON-RPC requests use POST and receive JSON responses.
+* - GET would open a stream for messages the server starts by itself. AI Engine has none to
+*   send, and in PHP each open stream holds a worker, so a few idle agents could take every
+*   worker of a small host. GET answers 405, which the MCP spec provides for this case.
 */
 
 class Meow_MWAI_Labs_MCP {
@@ -33,10 +28,7 @@ class Meow_MWAI_Labs_MCP {
   private $server_version = '0.0.1';
   private $protocol_version = '2025-06-18';
   private $supported_protocol_versions = [ '2024-11-05', '2025-06-18' ];
-  private $queue_key = 'mwai_mcp_msg';
-  private $session_id = null;
   private $logging = false;
-  private $last_action_time = 0;
   private $bearer_token = null;
   private $mcp_role = 'admin';
   private $tool_access_levels = [];
@@ -357,10 +349,7 @@ class Meow_MWAI_Labs_MCP {
   private function log( $msg ) {
     // This method is for internal UI logs - keep it minimal
     if ( $this->logging ) {
-      // Only log important messages to UI
-      if ( strpos( $msg, 'queued' ) === false && strpos( $msg, 'flush' ) === false ) {
-        Meow_MWAI_Logging::log( "[AI Engine MCP] {$msg}" );
-      }
+      Meow_MWAI_Logging::log( "[AI Engine MCP] {$msg}" );
     }
   }
 
@@ -687,11 +676,11 @@ class Meow_MWAI_Labs_MCP {
    * Handle Streamable HTTP requests per MCP specification.
    * This is the modern transport used by Claude Code and other MCP clients.
    *
-   * - POST: Send JSON-RPC request, receive JSON response (or SSE for streaming)
-   * - GET: Open SSE stream for server-initiated messages
+   * - POST: Send JSON-RPC request, receive JSON response
+   * - GET: 405, there is no stream for server-initiated messages
    * - DELETE: Terminate the session
    *
-   * @see https://modelcontextprotocol.io/specification/2025-03-26/basic/transports#streamable-http
+   * @see https://modelcontextprotocol.io/specification/2025-06-18/basic/transports#streamable-http
    */
   public function handle_streamable_http( WP_REST_Request $request ) {
     $method = $request->get_method();
@@ -701,7 +690,10 @@ class Meow_MWAI_Labs_MCP {
         return $this->handle_streamable_http_post( $request );
 
       case 'GET':
-        return $this->handle_streamable_http_get( $request );
+        // Stays a registered method: without it WordPress would answer 404, not 405.
+        return new WP_REST_Response( [
+          'error' => 'This server does not offer an SSE stream. Use POST.'
+        ], 405 );
 
       case 'DELETE':
         return $this->handle_streamable_http_delete( $request );
@@ -749,112 +741,8 @@ class Meow_MWAI_Labs_MCP {
   }
 
   /**
-   * Handle GET requests for Streamable HTTP.
-   * This opens an SSE stream for server-to-client messages.
-   * Used when the server needs to send notifications or progress updates.
-   */
-  private function handle_streamable_http_get( WP_REST_Request $request ) {
-    // Check Accept header - must accept text/event-stream
-    $accept = $request->get_header( 'accept' );
-    if ( strpos( $accept, 'text/event-stream' ) === false ) {
-      return new WP_REST_Response( [
-        'error' => 'Accept header must include text/event-stream'
-      ], 406 );
-    }
-
-    // Get or create session ID
-    $session_header = $request->get_header( 'mcp-session-id' );
-    $session_id = !empty( $session_header ) ? sanitize_text_field( $session_header ) : wp_generate_uuid4();
-
-    if ( $this->logging ) {
-      error_log( '[AI Engine MCP HTTP] 📡 SSE stream opened for session: ' . substr( $session_id, 0, 8 ) . '...' );
-    }
-
-    // Set up SSE output
-    @ini_set( 'zlib.output_compression', '0' );
-    @ini_set( 'output_buffering', '0' );
-    @ini_set( 'implicit_flush', '1' );
-    if ( function_exists( 'ob_implicit_flush' ) ) {
-      ob_implicit_flush( true );
-    }
-
-    header( 'Content-Type: text/event-stream' );
-    header( 'Cache-Control: no-cache' );
-    header( 'X-Accel-Buffering: no' );
-    header( 'Connection: keep-alive' );
-    header( 'Mcp-Session-Id: ' . $session_id );
-
-    while ( ob_get_level() ) {
-      ob_end_flush();
-    }
-
-    $this->session_id = $session_id;
-    $this->last_action_time = time();
-
-    // Send initial connection event
-    echo "event: open\n";
-    echo 'data: {"session":"' . esc_js( $session_id ) . "\"}\n\n";
-    flush();
-
-    $max_time = $this->logging ? 30 : 60 * 3;
-    /**
-    * How long an idle SSE stream may hold a PHP worker, in seconds.
-    *
-    * Each open stream occupies one worker until this elapses, so a client that opens
-    * streams without ever sending DELETE can pin the whole pool on a small host.
-    * Lower this when that happens; the client simply reconnects.
-    *
-    * Resolved once per stream, not inside the loop below, which spins five times a second.
-    *
-    * @param int $max_time Seconds. 180 normally, 30 when MCP logging is enabled.
-    * @param string $session_id The session this stream belongs to.
-    */
-    $max_time = (int) apply_filters( 'mwai_mcp_stream_max_time', $max_time, $session_id );
-    if ( $max_time < 5 ) {
-      $max_time = 5;
-    }
-
-    // Main SSE loop - listen for server-initiated messages
-    while ( true ) {
-      $idle = ( time() - $this->last_action_time ) >= $max_time;
-
-      if ( connection_aborted() || $idle ) {
-        if ( $this->logging ) {
-          error_log( '[AI Engine MCP HTTP] 🔚 SSE closed (' . ( $idle ? 'idle' : 'abort' ) . ')' );
-        }
-        break;
-      }
-
-      // Check for queued messages
-      foreach ( $this->fetch_messages( $session_id ) as $msg ) {
-        if ( isset( $msg['method'] ) && $msg['method'] === 'mwai/kill' ) {
-          echo "event: close\ndata: {}\n\n";
-          flush();
-          exit;
-        }
-
-        echo "event: message\n";
-        echo 'data: ' . wp_json_encode( $msg, JSON_UNESCAPED_UNICODE ) . "\n\n";
-        flush();
-        $this->last_action_time = time();
-      }
-
-      // Heartbeat every 10 seconds
-      $time_since_last = time() - $this->last_action_time;
-      if ( $time_since_last >= 10 && $time_since_last % 10 === 0 ) {
-        echo ": heartbeat\n\n";
-        flush();
-      }
-
-      usleep( 200000 ); // 200ms
-    }
-
-    exit;
-  }
-
-  /**
    * Handle DELETE requests for Streamable HTTP.
-   * This terminates the session and cleans up any resources.
+   * Sessions hold nothing on the server, so there is nothing to clean up.
    */
   private function handle_streamable_http_delete( WP_REST_Request $request ) {
     $session_header = $request->get_header( 'mcp-session-id' );
@@ -870,22 +758,6 @@ class Meow_MWAI_Labs_MCP {
     if ( $this->logging ) {
       error_log( '[AI Engine MCP HTTP] 🗑️ Session terminated: ' . substr( $session_id, 0, 8 ) . '...' );
     }
-
-    // Queue kill signal for any active SSE streams
-    $this->store_message( $session_id, [
-      'jsonrpc' => '2.0',
-      'method' => 'mwai/kill'
-    ] );
-
-    // Clean up any remaining transients for this session
-    global $wpdb;
-    $like = $wpdb->esc_like( '_transient_' . "{$this->queue_key}_{$session_id}_" ) . '%';
-    $wpdb->query(
-      $wpdb->prepare(
-        "DELETE FROM {$wpdb->options} WHERE option_name LIKE %s",
-        $like
-      )
-    );
 
     // Return 204 No Content on successful termination
     return new WP_REST_Response( null, 204 );
@@ -2037,45 +1909,6 @@ class Meow_MWAI_Labs_MCP {
       'attachment_id' => $attachment_id,
       'url' => wp_get_attachment_url( $attachment_id ),
     ], 200 );
-  }
-  #endregion
-
-  #region Message Queue (per-message transient)
-  private function transient_key( $sess, $id ) {
-    return "{$this->queue_key}_{$sess}_{$id}";
-  }
-
-  private function store_message( $sess, $payload ) {
-    if ( !$sess ) {
-      return;
-    }
-    $idKey = array_key_exists( 'id', $payload ) ? ( $payload['id'] ?? 'NULL' ) : 'N/A';
-    set_transient( $this->transient_key( $sess, $idKey ), $payload, 30 );
-    $this->log( "queued #{$idKey}" );
-  }
-
-  private function fetch_messages( $sess ) {
-    global $wpdb;
-    $like = $wpdb->esc_like( '_transient_' . "{$this->queue_key}_{$sess}_" ) . '%';
-
-    $rows = $wpdb->get_results(
-      $wpdb->prepare(
-        "SELECT option_name, option_value FROM {$wpdb->options} WHERE option_name LIKE %s",
-        $like
-      ),
-      ARRAY_A
-    );
-
-    $msgs = [];
-    foreach ( $rows as $r ) {
-      $msgs[] = maybe_unserialize( $r['option_value'] );
-      delete_option( $r['option_name'] );
-    }
-    usort( $msgs, fn ( $a, $b ) => ( $a['id'] ?? 0 ) <=> ( $b['id'] ?? 0 ) );
-    if ( $msgs ) {
-      $this->log( 'flush ' . count( $msgs ) . ' msg(s)' );
-    }
-    return $msgs;
   }
   #endregion
 
