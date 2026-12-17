@@ -503,6 +503,7 @@ class Meow_MWAI_Admin extends MeowKit_MWAI_Admin {
         'audio' => MWAI_FALLBACK_MODEL_AUDIO,
         'embeddings' => MWAI_FALLBACK_MODEL_EMBEDDINGS,
       ],
+      'audiences' => $this->core->get_audiences(),
       'integrations' => [
         'polylang' => function_exists( 'pll_get_post_language' ),
         'wpml' => defined( 'ICL_SITEPRESS_VERSION' ),

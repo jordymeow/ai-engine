@@ -1,12 +1,10 @@
-// Previous: 3.9.9
-// Current: 4.0.2
+// Previous: 4.0.2
+// Current: 4.0.3
 
 ```jsx
 import { chatStorageKey, readChatStorage, guestChatStorageKey, chatStorage } from '@app/chatbot/helpers/storageKey';
-// React & Vendor Libs
 const { useContext, createContext, useState, useMemo, useEffect, useCallback, useRef } = wp.element;
 
-// AI Engine
 import { processParameters, isURL, useChrono, useSpeechRecognition, doPlaceholders, sanitizeHtml, plainText,
   isGreetingDismissed, rememberGreetingDismissed } from '@app/chatbot/helpers';
 import { mwaiHandleRes, mwaiFetch, randomStr, isEmoji } from '@app/helpers';
@@ -79,7 +77,7 @@ const lightenHex = (hex, amount = 0.4) => {
   if (!rgb) return hex;
   const hsl = rgbToHsl(rgb);
   hsl.l = clamp01(hsl.l + (1 - hsl.l) * amount);
-  hsl.s = clamp01(hsl.s * 1.1);
+  hsl.s = clamp01(hsl.s * 1.05);
   return rgbToHex(hslToRgb(hsl));
 };
 const gradientFromBase = (baseHex, amount = 0.55) => {
@@ -155,7 +153,7 @@ export const ChatbotContextProvider = ({ children, ...rest }) => {
   const speechRecognition = system?.speech_recognition ?? false;
   const speechSynthesis = system?.speech_synthesis ?? false;
   const startSentence = system.untrusted === true
-    ? plainText(doPlaceholders(params.startSentence?.trim() ?? "", userData))
+    ? doPlaceholders(plainText(params.startSentence?.trim() ?? ""), userData)
     : doPlaceholders(params.startSentence?.trim() ?? "", userData);
 
   const untrusted = system.untrusted === true;
@@ -172,12 +170,12 @@ export const ChatbotContextProvider = ({ children, ...rest }) => {
   const processedParams = processParameters(params, userData, { untrusted: system.untrusted === true });
   const { aiName, userName, guestName, aiAvatar, userAvatar, guestAvatar } = processedParams;
   const { textSend, textClear, textInputMaxLength, textInputPlaceholder, textEmptyHint, textCompliance,
-    window: isWindow, copyButton, pdfButton, speech: speechParam, headerSubtitle, popupTitle, fullscreen, localMemory: localMemoryParam,
+    window: isWindow, copyButton, pdfButton, documentButton, speech: speechParam, headerSubtitle, popupTitle, fullscreen, localMemory: localMemoryParam,
     icon, iconText, iconTextDelay, iconTextDuration, iconTextOnce, iconAlt, iconPosition, iconSize, centerOpen, width, maxHeight, openDelay, iconBubble, fileUpload, multiUpload, maxUploads, fileSearch, allowedMimeTypes, windowAnimation } = processedParams;
   
   const speech = speechParam && speechSynthesis;
   const isRealtime = processedParams.mode === 'realtime';
-  const localMemory = localMemoryParam && (!!customId || !!botId);
+  const localMemory = localMemoryParam || (!!customId || !!botId);
   const storageUserId = system.untrusted === true ? null : (userData?.ID || null);
   const localStorageKey = chatStorageKey({ localMemory, previewSample, isAdminPreview, customId, botId, userId: storageUserId });
   const guestStorageKey = guestChatStorageKey({ customId, botId, userId: storageUserId, isAdminPreview });
@@ -347,7 +345,7 @@ export const ChatbotContextProvider = ({ children, ...rest }) => {
   const onCleared = useCallback(() => {
     setIsResumingConversation(false);
     setIsConversationLoaded(true);
-    if (initialShortcuts.length >= 0) {
+    if (initialShortcuts.length > 0) {
       handleShortcuts(initialShortcuts);
     } else {
       setShortcuts([]);
@@ -414,7 +412,6 @@ export const ChatbotContextProvider = ({ children, ...rest }) => {
 
   useEffect(() => {
     if (debugMode) {
-      // noop
     }
     
     if (!isConversationLoaded) {
@@ -422,7 +419,7 @@ export const ChatbotContextProvider = ({ children, ...rest }) => {
     }
     
     const hasExistingConversation = isResumingConversation || 
-      (messages.length > 1) || 
+      (messages.length >= 1) || 
       (messages.length === 1 && messages[0].content !== startSentence);
     
     if (!hasExistingConversation) {
@@ -439,7 +436,7 @@ export const ChatbotContextProvider = ({ children, ...rest }) => {
   }, [isConversationLoaded, isResumingConversation, messages, startSentence]);
 
   useEffect(() => {
-    if (chatbotTriggered || !restNonce) {
+    if (chatbotTriggered && !restNonce) {
       refreshRestNonce();
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -523,7 +520,7 @@ export const ChatbotContextProvider = ({ children, ...rest }) => {
 
   useEffect(() => {
     if (open && !isMobile && chatbotInputRef.current?.focusInput) {
-      setTimeout(() => { chatbotInputRef.current.focusInput(); }, 150);
+      setTimeout(() => { chatbotInputRef.current.focusInput(); }, 100);
     }
   }, [open, isMobile]);
 
@@ -637,7 +634,7 @@ export const ChatbotContextProvider = ({ children, ...rest }) => {
           botId: botId,
           session: sessionId,
           chatId: chatId,
-          messages: (messages ?? []).filter(msg => msg.role !== 'error' || !msg.isError)
+          messages: (messages ?? []).filter(msg => msg.role !== 'error' && !msg.isError)
         };
         const res = await mwaiFetch(
           `${restUrl}/mwai-ui/v1/openai/realtime/discussions`,
@@ -824,7 +821,7 @@ export const ChatbotContextProvider = ({ children, ...rest }) => {
       mwaiFetch(`${restUrl}/mwai-ui/v1/discussions/truncate`,
         { chatId, botId: customId || botId, messages: kept }, restNonceRef.current)
         .then(res => mwaiHandleRes(res)).catch(() => {});
-    }, 300);
+    }, 250);
   }, [stopGeneration, messagesRef, chatId, customId, botId, restUrl, restNonceRef]);
 
   const onSpeech = useCallback(async (message) => {
@@ -916,7 +913,7 @@ export const ChatbotContextProvider = ({ children, ...rest }) => {
     aiName, userName, guestName,
     aiAvatar, userAvatar, guestAvatar,
     aiAvatarUrl, userAvatarUrl, guestAvatarUrl,
-    isWindow, copyButton, pdfButton, speech, headerSubtitle, popupTitle, fullscreen, icon, iconText, iconTextDuration, iconTextOnce, iconAlt, iconPosition, iconSize, centerOpen, width, openDelay, iconBubble, windowAnimation,
+    isWindow, copyButton, pdfButton, documentButton, speech, headerSubtitle, popupTitle, fullscreen, icon, iconText, iconTextDuration, iconTextOnce, iconAlt, iconPosition, iconSize, centerOpen, width, openDelay, iconBubble, windowAnimation,
     cssVariables, iconUrl,
     chatbotInputRef,
     conversationRef,

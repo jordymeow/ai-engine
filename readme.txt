@@ -5,7 +5,7 @@ Donate link: https://www.patreon.com/meowapps
 Requires at least: 6.0
 Tested up to: 7.2
 Requires PHP: 8.1
-Stable tag: 4.0.2
+Stable tag: 4.0.3
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -242,6 +242,13 @@ Start with the [Basics guide](https://ai.thehiddendocs.com/basics/) for installa
 Report security vulnerabilities through the [Patchstack Vulnerability Disclosure Program](https://patchstack.com/database/vdp/9e5fbbbc-964a-4204-8bc0-198f21284efd).
 
 == Changelog ==
+
+= 4.0.3 (2026/12/17) =
+* Fix: Security: Hardening of the chatbot shortcodes (thanks hinhlx and Patchstack).
+* Add: Chatbot: Replies can be downloaded as a Word document or saved as a PDF.
+* Add: Chatbot: Access can be reserved for logged-in users or specific roles.
+* Add: Limits: Each role or membership level can have its own credits.
+* Fix: MCP: No longer keeps an idle stream open for each connected AI client, which held a PHP worker for up to 3 minutes (thanks Luis).
 
 = 4.0.2 (2026/12/15) =
 * Fix: Security: Chatbot instructions and model could be set by a visitor through a crafted search on classic themes (thanks hinhlx and Patchstack).

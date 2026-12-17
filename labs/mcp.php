@@ -701,6 +701,15 @@ class Meow_MWAI_Labs_MCP {
         return $this->handle_streamable_http_post( $request );
 
       case 'GET':
+        // AI Engine never sends anything on this stream (only its own close signal), so it only held
+        // a PHP worker for up to 180 seconds per connected client, and hosts with a 30-second limit
+        // logged a 500 for each one (Luis, HS 3545352842). The Streamable HTTP spec lets a server
+        // answer 405 here, and clients then skip the stream. mwai_mcp_get_stream brings it back.
+        if ( !apply_filters( 'mwai_mcp_get_stream', false, $request ) ) {
+          $response = new WP_REST_Response( [ 'error' => 'This server does not offer a GET stream.' ], 405 );
+          $response->header( 'Allow', 'POST, DELETE' );
+          return $response;
+        }
         return $this->handle_streamable_http_get( $request );
 
       case 'DELETE':

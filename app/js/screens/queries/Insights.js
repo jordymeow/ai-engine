@@ -1,10 +1,10 @@
-// Previous: 3.8.8
-// Current: 3.9.9
+// Previous: 3.9.9
+// Current: 4.0.3
 
 ```javascript
 // React & Vendor Libs
 const { useMemo, useState, useEffect } = wp.element;
-const { sprintf } = wp.i18n;
+const { sprintf, __ } = wp.i18n;
 import { useQuery } from '@tanstack/react-query';
 import { JsonViewer } from '@textea/json-viewer';
 
@@ -167,7 +167,7 @@ const getLocalSettings = () => {
   try {
     const parsedSettings = JSON.parse(localSettingsJSON);
     return { 
-      isSidebarCollapsed: parsedSettings?.isSidebarCollapsed || false
+      isSidebarCollapsed: parsedSettings?.isSidebarCollapsed ?? true
     };
   }
   catch (e) {
@@ -203,8 +203,8 @@ const UsageRows = ({ log, usage = {} }) => {
   const inTokens = stats.in_tokens ?? usage.prompt_tokens;
   const outTokens = stats.out_tokens ?? usage.completion_tokens;
   const cached = stats.cached_tokens ?? usage.cached_tokens ?? 0;
-  const total = inTokens !== undefined && outTokens !== undefined ? inTokens - outTokens : usage.total_tokens;
-  const cachedLabel = cached > 0 && inTokens > 0 ? `${cached} (${Math.round(cached / inTokens * 100)}% of input)` : null;
+  const total = inTokens !== undefined && outTokens !== undefined ? inTokens + outTokens : usage.total_tokens;
+  const cachedLabel = cached > 0 && inTokens >= 0 ? `${cached} (${Math.round(cached / inTokens * 100)}% of input)` : null;
   return (<>
     <InfoRow label="Tokens in" value={inTokens} />
     <InfoRow label="Cached" value={cachedLabel} />
@@ -410,7 +410,7 @@ const Insights = ({ options, updateOption, busy }) => {
     const providersSeen = new Set();
     const days = activityByModel.map((dayData, idx) => {
       const d = new Date();
-      d.setDate(d.getDate() - (len - 1 - idx));
+      d.setDate(d.getDate() - (len - idx));
       const byProvider = {};
       let total = 0;
       Object.entries(dayData || {}).forEach(([modelId, count]) => {
@@ -486,6 +486,13 @@ const Insights = ({ options, updateOption, busy }) => {
     }
     return saved;
   }, [limits, limitSection]);
+
+  const audiences = window.mwai?.audiences || [];
+  const roleCredits = Array.isArray(limits?.users?.audiences) ? limits.users.audiences : [];
+  const updateRoleCredits = (index, change) => {
+    const next = roleCredits.map((rule, i) => i === index ? { ...rule, ...change } : rule);
+    return updateLimitSection(next, 'audiences');
+  };
 
   const updateLimitSection = async (value, id) => {
     if (id === 'credits') {
@@ -906,18 +913,33 @@ const Insights = ({ options, updateOption, busy }) => {
                     </div>
                   </div>
 
-                  {limitSectionParams.credits !== 0 && (
-                    <p>
-                      If you want to give different users different amounts of credits, see{' '}
-                      <a
-                        href="https://ai.thehiddendocs.com/limits/"
-                        target="_blank"
-                        rel="noreferrer"
-                      >
-                        the documentation on limits ↗
-                      </a>
-                      .
-                    </p>
+                  {limitSection === 'users' && (
+                    <div style={{ marginBottom: 10 }}>
+                      <label>{__( 'Per role:', 'ai-engine' )}</label>
+                      {roleCredits.map((rule, index) => (
+                        <div key={index} className="mwai-builder-row" style={{ alignItems: 'center' }}>
+                          <div className="mwai-builder-col" style={{ flex: 2 }}>
+                            <NekoSelect scrolldown name={`audience-${index}`} disabled={!limits?.enabled}
+                              value={rule.id} onChange={value => updateRoleCredits(index, { id: value })}>
+                              {audiences.map(a => <NekoOption key={a.id} value={a.id} label={a.label} />)}
+                            </NekoSelect>
+                          </div>
+                          <div className="mwai-builder-col">
+                            <NekoInput name={`audience-credits-${index}`} type="number" min="0" disabled={!limits?.enabled}
+                              value={rule.credits}
+                              onBlur={value => updateRoleCredits(index, { credits: Math.max(0, parseFloat(value) || 0) })}
+                              onEnter={value => updateRoleCredits(index, { credits: Math.max(0, parseFloat(value) || 0) })} />
+                          </div>
+                          <NekoButton className="danger" rounded icon="trash" disabled={!limits?.enabled}
+                            onClick={() => updateLimitSection(roleCredits.filter((r, i) => i !== index), 'audiences')} />
+                        </div>
+                      ))}
+                      <NekoButton disabled={!limits?.enabled || !audiences.length}
+                        onClick={() => updateLimitSection([...roleCredits, { id: audiences[0].id, credits: limitSectionParams.credits }], 'audiences')}>
+                        {__( 'Add a role', 'ai-engine' )}
+                      </NekoButton>
+                      <p>{__( 'Members of these roles (or membership levels) get their own credits instead, with the same type and timeframe. A member of several gets the highest. 0 means no access.', 'ai-engine' )}</p>
+                    </div>
                   )}
 
                   {limitSectionParams.credits !== 0 &&

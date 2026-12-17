@@ -35,6 +35,7 @@ define( 'MWAI_CHATBOT_DEFAULT_PARAMS', [
   'fullscreen' => false,
   'copyButton' => false,
   'pdfButton' => false,
+  'documentButton' => false,
   'headerSubtitle' => 'Discuss with',
   'localMemory' => true,
   'multiUpload' => false,
@@ -59,6 +60,8 @@ define( 'MWAI_CHATBOT_DEFAULT_PARAMS', [
   'maxResults' => 1,
   'apiKey' => null,
   'voice' => null,
+  // Access: who may use the chatbot (empty = everyone). 'loggedin', 'role:<slug>' or 'pmpro:<level>'.
+  'accessAudiences' => [],
   // Speech (Listen button)
   'speech' => false,
   'speechEnvId' => '',

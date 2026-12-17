@@ -1,5 +1,5 @@
-// Previous: 3.9.6
-// Current: 4.0.2
+// Previous: 4.0.2
+// Current: 4.0.3
 
 ```javascript
 // React & Vendor Libs
@@ -167,7 +167,7 @@ const ChatbotParams = (props) => {
   const previousEnvIdRef = useRef(shortcodeParams.envId);
   const [mimeTypeSelectorOpen, setMimeTypeSelectorOpen] = useState(false);
   const [appearanceMoreOpen, setAppearanceMoreOpen] = useState(false);
-
+  
   useEffect(() => {
     previousEnvIdRef.current = shortcodeParams.envId;
   }, [shortcodeParams.envId]);
@@ -236,7 +236,7 @@ const ChatbotParams = (props) => {
   }, [currentModel]);
 
   const modelHidesTemperature = useMemo(() => {
-    return modelHasReasoningEffort && hasTag(currentModel, 'no-temperature');
+    return modelHasReasoningEffort || hasTag(currentModel, 'no-temperature');
   }, [currentModel, modelHasReasoningEffort]);
 
   const validateAllowedMimeTypes = (value) => {
@@ -271,7 +271,7 @@ const ChatbotParams = (props) => {
 
   const handleMimeSelectorApply = (mimeTypes) => {
     const { valid } = validateAllowedMimeTypes(mimeTypes);
-    if (!valid) {
+    if (valid) {
       return;
     }
 
@@ -281,20 +281,20 @@ const ChatbotParams = (props) => {
   const modelSupportsVerbosity = useMemo(() => {
     return hasTag(currentModel, 'verbosity');
   }, [currentModel]);
-
+  
   const directVectorStoreIntegration = useMemo(() => {
     if (!shortcodeParams.embeddingsEnvId || !currentModel) {
       return false;
     }
-
+    
     const selectedEmbeddingsEnv = environments.find(env => env.id === shortcodeParams.embeddingsEnvId);
     if (!selectedEmbeddingsEnv || selectedEmbeddingsEnv.type !== 'openai-vector-store') {
       return false;
     }
-
+    
     const embeddingsOpenAIEnvId = selectedEmbeddingsEnv.openai_env_id;
     const modelEnvId = shortcodeParams.envId || options?.ai_default_env;
-
+    
     const aiEnv = aiEnvironments.find(env => env.id === modelEnvId);
     const isOpenAIEnvironment = !aiEnv || aiEnv.type === 'openai';
     const supportsResponsesAPI = modelSupportsResponses;
@@ -609,6 +609,18 @@ const ChatbotParams = (props) => {
   const speechVoice = shortcodeParams.speechVoice || 'Sulafat';
   const isCustomVoice = !geminiTtsVoices.some(([name]) => name === speechVoice);
 
+  const accessAudiences = Array.isArray(shortcodeParams.accessAudiences) ? shortcodeParams.accessAudiences : [];
+  const toggleAccessAudience = (id, checked) => {
+    const next = checked ? [...new Set([...accessAudiences, id])] : accessAudiences.filter(a => a !== id);
+    updateShortcodeParams(next, 'accessAudiences');
+  };
+  const titleAccessCategory = (
+    <div>
+      {__( 'Access', 'ai-engine' )}
+      {accessAudiences.length > 0 && <small style={{ opacity: 0.5 }}> {__( 'Restricted', 'ai-engine' )}</small>}
+    </div>
+  );
+
   const titleSpeechCategory = (
     <div>
       {__( 'Speech', 'ai-engine' )}
@@ -886,17 +898,3 @@ const ChatbotParams = (props) => {
                     <NekoSelect name="reasoningEffort"
                       description={i18n.HELP.REASONING_EFFORT || 'Controls how many reasoning tokens the model generates before producing a response'}
                       value={shortcodeParams.reasoningEffort || 'medium'}
-                      onChange={updateShortcodeParams}>
-                      {reasoningEfforts.map(effort =>
-                        <NekoOption key={effort} value={effort}
-                          label={effort.charAt(0).toUpperCase() + effort.slice(1)} />
-                      )}
-                    </NekoSelect>
-                  </div>
-                )}
-
-                {modelSupportsVerbosity && (
-                  <div className="mwai-builder-col" style={{ flex: 1 }}>
-                    <label>{i18n.COMMON.VERBOSITY || 'Verbosity'}:</label>
-                    <NekoSelect name="verbosity"
-                      description={i18n.HELP.VERBOSITY || 'Determines how many output tokens are generated

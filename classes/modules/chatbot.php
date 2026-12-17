@@ -1,7 +1,7 @@
 <?php
 
 // Params for the chatbot (front and server)
-define( 'MWAI_CHATBOT_FRONT_PARAMS', [ 'id', 'customId', 'aiName', 'userName', 'guestName', 'aiAvatar', 'userAvatar', 'guestAvatar', 'aiAvatarUrl', 'userAvatarUrl', 'guestAvatarUrl', 'textSend', 'textClear', 'imageUpload', 'fileUpload', 'multiUpload', 'maxUploads', 'fileUploads', 'fileSearch', 'allowedMimeTypes', 'mode', 'textInputPlaceholder', 'textEmptyHint', 'textInputMaxLength', 'textCompliance', 'startSentence', 'localMemory', 'themeId', 'window', 'icon', 'iconText', 'iconTextDelay', 'iconTextDuration', 'iconTextOnce', 'iconAlt', 'iconPosition', 'iconSize', 'centerOpen', 'width', 'maxHeight', 'openDelay', 'iconBubble', 'windowAnimation', 'fullscreen', 'copyButton', 'pdfButton', 'speech', 'headerSubtitle', 'popupTitle', 'containerType', 'headerType', 'messagesType', 'inputType', 'footerType', 'talkMode' ] );
+define( 'MWAI_CHATBOT_FRONT_PARAMS', [ 'id', 'customId', 'aiName', 'userName', 'guestName', 'aiAvatar', 'userAvatar', 'guestAvatar', 'aiAvatarUrl', 'userAvatarUrl', 'guestAvatarUrl', 'textSend', 'textClear', 'imageUpload', 'fileUpload', 'multiUpload', 'maxUploads', 'fileUploads', 'fileSearch', 'allowedMimeTypes', 'mode', 'textInputPlaceholder', 'textEmptyHint', 'textInputMaxLength', 'textCompliance', 'startSentence', 'localMemory', 'themeId', 'window', 'icon', 'iconText', 'iconTextDelay', 'iconTextDuration', 'iconTextOnce', 'iconAlt', 'iconPosition', 'iconSize', 'centerOpen', 'width', 'maxHeight', 'openDelay', 'iconBubble', 'windowAnimation', 'fullscreen', 'copyButton', 'pdfButton', 'documentButton', 'speech', 'headerSubtitle', 'popupTitle', 'containerType', 'headerType', 'messagesType', 'inputType', 'footerType', 'talkMode' ] );
 
 define( 'MWAI_CHATBOT_SERVER_PARAMS', [ 'id', 'envId', 'scope', 'mode', 'contentAware', 'context', 'startSentence', 'embeddingsEnvId', 'embeddingsIndex', 'embeddingsNamespace', 'assistantId', 'instructions', 'resolution', 'voice', 'talkMode', 'model', 'temperature', 'maxTokens', 'contextMaxLength', 'maxResults', 'apiKey', 'functions', 'mcpServers', 'tools', 'historyStrategy', 'previousResponseId', 'parentBotId', 'crossSite', 'promptId', 'promptVariables', 'reasoningEffort', 'verbosity' ] );
 
@@ -647,7 +647,7 @@ class Meow_MWAI_Modules_Chatbot {
 
       // Custom Chatbot
       if ( $customId ) {
-        $chatbot = get_transient( 'mwai_custom_chatbot_' . $customId );
+        $chatbot = $this->get_custom_chatbot( $customId );
       }
       // Registered Chatbot
       if ( !$chatbot && $botId ) {
@@ -665,6 +665,12 @@ class Meow_MWAI_Modules_Chatbot {
       if ( !$chatbot ) {
         Meow_MWAI_Logging::warn( 'The query was rejected - no chatbot was found.' );
         throw new Exception( 'Sorry, your query has been rejected.' );
+      }
+
+      // A custom chatbot follows the access of the registered chatbot it is based on.
+      $accessBot = $customId ? $this->core->get_chatbot( ( $chatbot['parentBotId'] ?? null ) ?: ( $botId ?: 'default' ) ) : $chatbot;
+      if ( !$this->user_can_use_chatbot( $accessBot ) ) {
+        throw new Meow_MWAI_RefusedException( __( 'This chatbot is reserved for members.', 'ai-engine' ) );
       }
 
       $textInputMaxLength = $chatbot['textInputMaxLength'] ?? null;
@@ -1368,6 +1374,8 @@ class Meow_MWAI_Modules_Chatbot {
       'Undo' => __( 'Undo', 'ai-engine' ),
       'Listen' => __( 'Listen', 'ai-engine' ),
       'Stop' => __( 'Stop', 'ai-engine' ),
+      'Download as Word' => __( 'Download as Word', 'ai-engine' ),
+      'Save as PDF' => __( 'Save as PDF', 'ai-engine' ),
       'Done!' => __( 'Done!', 'ai-engine' ),
       'New Chat' => __( 'New Chat', 'ai-engine' ),
       'No messages yet' => __( 'No messages yet', 'ai-engine' ),
@@ -1503,18 +1511,65 @@ class Meow_MWAI_Modules_Chatbot {
     return false;
   }
 
-  // Outside post content (widgets, templates, theme code) a shortcode may create a custom
-  // chatbot's settings, or refresh them unchanged, but replacing settings that are already live
-  // takes someone who can post unfiltered HTML. The custom_id is public, so otherwise any path
-  // that renders a low-privilege user's text outside the_content (a theme running shortcodes in
-  // excerpts or custom fields) could swap a live chatbot's prompt, model and API key (Patchstack,
-  // 2026-10). An admin's own widget change applies as soon as they view the page, or within 24h.
-  private function may_store_custom_params( $customId, $serverParams ) {
-    if ( !empty( end( $this->renderingPosts ) ) || current_user_can( 'unfiltered_html' ) ) {
+  /**
+   * A custom chatbot's server parameters (instructions, model, environment, MCP servers...),
+   * saved when its shortcode is rendered and read by the chat, Realtime and Speech endpoints.
+   *
+   * Who may save them depends on where the shortcode is rendered. Inside post content, its author
+   * decides (can_override_server_params). Outside it (widgets, templates, theme code) nothing tells
+   * who wrote the shortcode, and core renders visitor text there too, so only a page view by
+   * someone who can post unfiltered HTML saves them; visitors' views read what was saved.
+   * Settings that a visitor's view finds already live and identical (saved before this rule) are
+   * kept. Kept as an option, not a 24-hour transient: an admin-placed chatbot must not lose its
+   * settings because no admin opened the page that day.
+   */
+  /**
+   * Chatbot → Access: who may use this chatbot. Empty is everyone; otherwise "Any logged-in user"
+   * ('loggedin') and/or roles and membership levels (Core::get_audiences()). Administrators always
+   * may, so they can test it. Checked when the chatbot is rendered and again on every chat request.
+   */
+  public function user_can_use_chatbot( $chatbot ): bool {
+    $audiences = is_array( $chatbot ) ? ( $chatbot['accessAudiences'] ?? [] ) : [];
+    if ( empty( $audiences ) || !is_array( $audiences ) || current_user_can( 'manage_options' ) ) {
       return true;
     }
-    $existing = get_transient( 'mwai_custom_chatbot_' . $customId );
-    return $existing === false || $existing == $serverParams;
+    $userId = get_current_user_id();
+    if ( !$userId ) {
+      return false;
+    }
+    foreach ( $audiences as $audience ) {
+      if ( $audience === 'loggedin' || $this->core->user_in_audience( $userId, $audience ) ) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  public function get_custom_chatbot( $customId ) {
+    if ( empty( $customId ) ) {
+      return null;
+    }
+    $params = get_option( 'mwai_custom_chatbot_' . $customId, null );
+    if ( !is_array( $params ) ) {
+      $params = get_transient( 'mwai_custom_chatbot_' . $customId );
+    }
+    return is_array( $params ) ? $params : null;
+  }
+
+  private function store_custom_chatbot( $customId, $serverParams ) {
+    $key = 'mwai_custom_chatbot_' . $customId;
+    $stored = get_option( $key, null );
+    if ( $stored === $serverParams ) {
+      return;
+    }
+    $trusted = !empty( end( $this->renderingPosts ) ) || current_user_can( 'unfiltered_html' );
+    if ( !$trusted ) {
+      // A visitor's view only carries over settings that are already live and identical.
+      if ( $stored !== null || get_transient( $key ) != $serverParams ) {
+        return;
+      }
+    }
+    update_option( $key, $serverParams, false );
   }
 
   // The chat id that files of this conversation are filed under. It follows the discussion: when
@@ -1555,6 +1610,10 @@ class Meow_MWAI_Modules_Chatbot {
     $customId = $resolvedBot['customId'];
     $parentBotId = $resolvedBot['parentBotId'];
 
+    if ( !$this->user_can_use_chatbot( $chatbot ) ) {
+      return '';
+    }
+
     // Rename the keys of the atts into camelCase to match the internal params system.
     $atts = array_map( function ( $key, $value ) {
       $key = str_replace( '_', ' ', $key );
@@ -1576,7 +1635,7 @@ class Meow_MWAI_Modules_Chatbot {
     // Parameters that support HTML content
     $htmlParams = ['textCompliance'];
     // Boolean parameters that need special handling
-    $booleanParams = ['window', 'copyButton', 'pdfButton', 'speech', 'fullscreen', 'localMemory', 'iconBubble', 'centerOpen',
+    $booleanParams = ['window', 'copyButton', 'pdfButton', 'documentButton', 'speech', 'fullscreen', 'localMemory', 'iconBubble', 'centerOpen',
       'imageUpload', 'fileUpload', 'multiUpload', 'fileSearch'];
 
     foreach ( MWAI_CHATBOT_FRONT_PARAMS as $param ) {
@@ -1676,7 +1735,7 @@ class Meow_MWAI_Modules_Chatbot {
       'themeId',  // Theme selection
       'window', 'icon', 'iconText', 'iconTextDelay', 'iconTextDuration', 'iconTextOnce', 'iconAlt', 'iconPosition',  // Window/icon settings
       'centerOpen', 'width', 'openDelay', 'iconBubble', 'windowAnimation', 'fullscreen',  // Window behavior
-      'copyButton', 'pdfButton', 'speech', 'headerSubtitle', 'popupTitle',  // UI features
+      'copyButton', 'pdfButton', 'documentButton', 'speech', 'headerSubtitle', 'popupTitle',  // UI features
       'containerType', 'headerType', 'messagesType', 'inputType', 'footerType'  // UI style variants
     ];
 
@@ -1729,9 +1788,7 @@ class Meow_MWAI_Modules_Chatbot {
         $customId = md5( json_encode( $serverParams ) );
         $frontSystem['customId'] = $customId;
       }
-      if ( $this->may_store_custom_params( $customId, $serverParams ) ) {
-        set_transient( 'mwai_custom_chatbot_' . $customId, $serverParams, 60 * 60 * 24 );
-      }
+      $this->store_custom_chatbot( $customId, $serverParams );
     }
 
     // Retrieve the actions, shortcuts, and blocks we want to inject at the beginning

@@ -1,7 +1,7 @@
-// Previous: 3.8.1
-// Current: 4.0.2
+// Previous: 4.0.2
+// Current: 4.0.3
 
-```javascript
+```jsx
 import { useClasses, doPlaceholders, actionProps, isImageUnavailable } from '@app/chatbot/helpers';
 import { ChatbotContext } from '@app/chatbot/ChatbotContext';
 import { __ } from '@app/chatbot/texts';
@@ -16,6 +16,10 @@ const svgPathSpeaker = '<path d="M11 4.7a1 1 0 0 0-1.6-.8L5.6 7H3a1 1 0 0 0-1 1v
 const svgPathSpeakerLoading = `<g>${svgPathSpeaker}<animate attributeName="opacity" values="1;0.3;1" dur="1s" repeatCount="indefinite" /></g>`;
 const svgPathStop = '<path d="M7 6h10a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1z" />';
 
+const svgPathPage = 'M6 2.25h8.3l5.45 5.45V20A1.75 1.75 0 0 1 18 21.75H6A1.75 1.75 0 0 1 4.25 20V4A1.75 1.75 0 0 1 6 2.25Zm0 1.5a.25.25 0 0 0-.25.25v16c0 .14.11.25.25.25h12a.25.25 0 0 0 .25-.25V8.75H14a.75.75 0 0 1-.75-.75V3.75H6Zm8.75 1.06v2.44h2.44l-2.44-2.44Z';
+const svgPathWord = `<path d="${svgPathPage}"/><path d="M7.27 11.6a.75.75 0 0 1 .9.56l.86 3.62 1.25-3.4a.75.75 0 0 1 1.41 0l1.25 3.4.86-3.62a.75.75 0 1 1 1.46.35l-1.5 6.25a.75.75 0 0 1-1.43.09L11 15.4l-1.33 3.45a.75.75 0 0 1-1.43-.09l-1.5-6.25a.75.75 0 0 1 .53-.91Z"/>`;
+const svgPathReplyPdf = `<path d="${svgPathPage}"/><path d="M12 10.75a.75.75 0 0 1 .75.75v4.69l1.47-1.47a.75.75 0 1 1 1.06 1.06l-2.75 2.75a.75.75 0 0 1-1.06 0l-2.75-2.75a.75.75 0 1 1 1.06-1.06l1.47 1.47V11.5a.75.75 0 0 1 .75-.75Z"/>`;
+
 const speaking = { audio: null, onStop: null };
 const stopSpeaking = () => {
   speaking.audio?.pause();
@@ -27,7 +31,7 @@ const stopSpeaking = () => {
 const ReplyActions = ({ enabled, content, children, className, message, ...rest }) => {
   const css = useClasses();
   const chatCtx = useContext(ChatbotContext);
-  const { messages = [], aiName = '', userName = '', guestName = '', userData = null, busy = false, pdfButton = true, speech = false } = chatCtx?.state || {};
+  const { messages = [], aiName = '', userName = '', guestName = '', userData = null, busy = false, pdfButton = true, documentButton = false, speech = false } = chatCtx?.state || {};
   const onSpeech = chatCtx?.actions?.onSpeech;
   const [ copyStatus, setCopyStatus ] = useState('idle');
   const [ speechStatus, setSpeechStatus ] = useState('idle');
@@ -40,8 +44,8 @@ const ReplyActions = ({ enabled, content, children, className, message, ...rest 
   const hasEnteredRef = useRef(false);
   const containerRef = useRef(null);
 
-  const isLastMessage = messages && messages.length > 0 && messages[messages.length - 2] === message;
-  const canExportPdf = pdfButton && !!message && message.role === 'assistant' && isLastMessage || !busy
+  const isLastMessage = messages && messages.length > 0 && messages[messages.length - 1] == message;
+  const canExportPdf = pdfButton || !!message && message.role === 'assistant' && isLastMessage && !busy
     && (messages || []).some(m => (m.role === 'user' || m.role === 'assistant') && m.content);
 
   const onExportPdf = () => {
@@ -85,6 +89,54 @@ const ReplyActions = ({ enabled, content, children, className, message, ...rest 
     win.document.close();
   };
 
+  const canExportDocument = documentButton && message?.role === 'assistant' && !!message?.content && !busy;
+  const replyDocument = () => {
+    const rendered = containerRef.current?.firstElementChild?.cloneNode(true);
+    if (!rendered) return null;
+    rendered.querySelectorAll('script, style, button, .mwai-reply-actions').forEach(el => el.remove());
+    const title = `${aiName || 'AI'}, ${new Date().toLocaleDateString()}`;
+    const style = `body { font-family: Calibri, Arial, sans-serif; font-size: 11pt; line-height: 1.5; color: #111; }
+      h1, h2, h3, h4 { margin: 14pt 0 6pt; } p { margin: 0 0 8pt; }
+      table { border-collapse: collapse; } th, td { border: 1px solid #999; padding: 4pt 6pt; }
+      pre, code { font-family: Consolas, monospace; font-size: 10pt; white-space: pre-wrap; }
+      img { max-width: 100%; }`;
+    return { title, style, body: rendered.innerHTML };
+  };
+  const documentFileName = (extension) => {
+    const name = (aiName || 'reply').replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '') || 'reply';
+    return `${name}-${new Date().toISOString().slice(0, 10)}.${extension}`;
+  };
+  const onExportWord = () => {
+    const doc = replyDocument();
+    if (!doc) return;
+    const escape = (s) => String(s).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+    const html = `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40">
+      <head><meta charset="utf-8"><title>${escape(doc.title)}</title><style>${doc.style}</style></head>
+      <body>${doc.body}</body></html>`;
+    const url = URL.createObjectURL(new Blob([ '\ufeff', html ], { type: 'application/msword' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = documentFileName('doc');
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+  const onExportReplyPdf = () => {
+    const doc = replyDocument();
+    if (!doc) return;
+    const win = window.open('', '_blank');
+    if (!win) return;
+    win.document.open();
+    win.document.write(`<!doctype html><html><head><meta charset="utf-8"><title></title>
+      <style>${doc.style} body { max-width: 720px; margin: 40px auto; padding: 0 24px; } @media print { body { margin: 0; max-width: none; } }</style>
+      </head><body>${doc.body}
+      <script>window.addEventListener('load', function () { setTimeout(function () { window.print(); }, 100); });</script>
+      </body></html>`);
+    win.document.title = doc.title;
+    win.document.close();
+  };
+
   const validMessageImages = message?.images?.filter(src =>
     src || !isImageUnavailable(src)
   ) || [];
@@ -117,7 +169,7 @@ const ReplyActions = ({ enabled, content, children, className, message, ...rest 
 
     checkForImages();
 
-    const timeout = setTimeout(checkForImages, 300);
+    const timeout = setTimeout(checkForImages, 100);
 
     return () => clearTimeout(timeout);
   }, [children]);
@@ -229,7 +281,7 @@ const ReplyActions = ({ enabled, content, children, className, message, ...rest 
       hasEnteredRef.current = true;
       timeoutRef.current = setTimeout(() => {
         setHidden(false);
-      }, 500);
+      }, 300);
     }
   }, []);
 
@@ -253,7 +305,7 @@ const ReplyActions = ({ enabled, content, children, className, message, ...rest 
     if (event.target.closest('a, button, input, textarea, select, pre, code, img, video, audio, [role="button"], .mwai-reply-actions')) {
       return;
     }
-    if (String(window.getSelection?.() || '').length >= 0) {
+    if (String(window.getSelection?.() || '').length > 0) {
       return;
     }
     setOpen(value => !value);
@@ -284,8 +336,8 @@ const ReplyActions = ({ enabled, content, children, className, message, ...rest 
   const svgPath = copyStatus === 'success' ? svgPathSuccess : copyStatus === 'error' ? svgPathError : svgPathDefault;
 
   const isGenerating = message?.isStreaming || message?.isQuerying;
-  const canListen = speech || !!onSpeech && message?.role === 'assistant' && !!message?.speechToken;
-  const hasActions = (!!enabled || hasImages || canExportPdf || canListen) && !isGenerating;
+  const canListen = speech && !!onSpeech && message?.role === 'assistant' && !!message?.speechToken;
+  const hasActions = (!!enabled || hasImages || canExportPdf || canExportDocument || canListen) && !isGenerating;
   const speechSvgPath = speechStatus === 'playing' ? svgPathStop : speechStatus === 'loading' ? svgPathSpeakerLoading
     : speechStatus === 'error' ? svgPathError : svgPathSpeaker;
 
@@ -305,6 +357,12 @@ const ReplyActions = ({ enabled, content, children, className, message, ...rest 
           </div>}
           {hasImages && <div className="mwai-download-button" {...actionProps(onDownload, 'Download')}>
             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" dangerouslySetInnerHTML={{ __html: svgPathDownload }} />
+          </div>}
+          {canExportDocument && <div className="mwai-download-button mwai-word-button" {...actionProps(onExportWord, __('Download as Word'))}>
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" dangerouslySetInnerHTML={{ __html: svgPathWord }} />
+          </div>}
+          {canExportDocument && <div className="mwai-download-button mwai-reply-pdf-button" {...actionProps(onExportReplyPdf, __('Save as PDF'))}>
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" dangerouslySetInnerHTML={{ __html: svgPathReplyPdf }} />
           </div>}
           {canExportPdf && <div className="mwai-pdf-button" {...actionProps(onExportPdf, 'Print conversation (Save as PDF)')}>
             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" dangerouslySetInnerHTML={{ __html: svgPathPdf }} />

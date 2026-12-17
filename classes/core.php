@@ -973,6 +973,41 @@ class Meow_MWAI_Core {
     return $this->sessionService->get_admin_user();
   }
 
+  /**
+   * Who a per-role limit or a chatbot restriction can target: the site's roles, and the levels of
+   * Paid Memberships Pro when it is active (it does not give its members a role of their own).
+   * Ids are "role:<slug>" and "pmpro:<level id>". Filter mwai_audiences to add others.
+   */
+  public function get_audiences(): array {
+    $audiences = [];
+    foreach ( wp_roles()->get_names() as $slug => $name ) {
+      $audiences[] = [ 'id' => 'role:' . $slug, 'label' => translate_user_role( $name ) ];
+    }
+    if ( function_exists( 'pmpro_getAllLevels' ) ) {
+      foreach ( (array) pmpro_getAllLevels( true, true ) as $level ) {
+        $audiences[] = [ 'id' => 'pmpro:' . (int) $level->id, 'label' => $level->name . ' (Paid Memberships Pro)' ];
+      }
+    }
+    return apply_filters( 'mwai_audiences', $audiences );
+  }
+
+  public function user_in_audience( $userId, $audienceId ): bool {
+    $userId = (int) $userId;
+    if ( $userId <= 0 || !is_string( $audienceId ) || strpos( $audienceId, ':' ) === false ) {
+      return false;
+    }
+    [ $type, $value ] = explode( ':', $audienceId, 2 );
+    $match = false;
+    if ( $type === 'role' ) {
+      $user = get_userdata( $userId );
+      $match = $user && in_array( $value, (array) $user->roles, true );
+    }
+    else if ( $type === 'pmpro' && function_exists( 'pmpro_hasMembershipLevel' ) ) {
+      $match = (bool) pmpro_hasMembershipLevel( (int) $value, $userId );
+    }
+    return (bool) apply_filters( 'mwai_user_in_audience', $match, $userId, $audienceId );
+  }
+
   public function get_user_data() {
     return $this->sessionService->get_user_data();
   }
@@ -1769,7 +1804,7 @@ class Meow_MWAI_Core {
     $keepLineReturnsFields = [ 'instructions' ];
     $whiteSpacedFields = [ 'context' ];
     // Boolean fields that need proper conversion
-    $booleanFields = [ 'window', 'copyButton', 'pdfButton', 'speech', 'fullscreen', 'localMemory', 'iconBubble', 'centerOpen',
+    $booleanFields = [ 'window', 'copyButton', 'pdfButton', 'documentButton', 'speech', 'fullscreen', 'localMemory', 'iconBubble', 'centerOpen',
       'imageUpload', 'fileUpload', 'multiUpload', 'fileSearch', 'contentAware', 'aiAvatar', 'userAvatar', 'guestAvatar' ];
     foreach ( $chatbots as &$chatbot ) {
       foreach ( $chatbot as $key => &$value ) {
@@ -1796,6 +1831,9 @@ class Meow_MWAI_Core {
             // Default to checking if not empty
             $value = !empty( $value );
           }
+        }
+        else if ( $key === 'accessAudiences' ) {
+          $value = array_values( array_filter( array_map( 'sanitize_text_field', is_array( $value ) ? $value : [] ) ) );
         }
         else if ( $key === 'functions' ) {
           $functions = [];
